@@ -1,0 +1,43 @@
+{
+  "expo": {
+    "name": "Result Generation System",
+    "slug": "rgs-mobile",
+    "version": "1.0.0",
+    "scheme": "rgs",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.rgs.mobile",
+      "infoPlist": {
+        "NSPhotoLibraryUsageDescription": "Used to attach student photos, school logos and signatures."
+      }
+    },
+    "android": {
+      "package": "com.rgs.mobile",
+      "permissions": [
+        "android.permission.RECORD_AUDIO"
+      ]
+    },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow RGS to access your photos for logos, signatures and student photos."
+        }
+      ]
+    ],
+    "extra": {
+      "apiUrl": "https://backend-resultgen.onrender.com/api",
+      "router": {
+        "origin": false
+      },
+      "eas": {
+        "projectId": "ff163dde-e262-484b-b9bf-d398866f8abd"
+      }
+    }
+  }
+}

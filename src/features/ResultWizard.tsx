@@ -1,0 +1,255 @@
+/**
+ * Create-result wizard (port of web teacher/results dialog).
+ * Steps: 1 Student → 2 Scores → 3 Report → 4 Comments. The scores/report steps
+ * adapt to the class level via getReportStyle() — see README.
+ */
+import { useEffect, useMemo, useState } from 'react';
+import { Text, View } from 'react-native';
+import { Button, Card, Field, Input, KV, Muted, NumInput, Opt, Segmented, Select, Sheet, toast, Icon } from '../ui';
+import { colors } from '../theme';
+import { RatingTable, ChecklistEditor, RatedDomainEditor } from './RatingEditors';
+import { resultsService } from '../services/results';
+import {
+  Student, Term, ResultType, Session, User, AFFECTIVE_TRAITS, PSYCHOMOTOR_SKILLS, HOUSE_OPTIONS, CLUB_OPTIONS,
+  buildDefaultRatings, getSubjectsByCategory, getReportStyle, ReportStyle, ChecklistDomain, buildDefaultChecklist,
+  RatedDomain, buildDefaultRatedDomains, GradingScaleVariant, MIDTERM_GRADING_SCALE, calculateGradeWithScale,
+} from '../lib/types';
+
+interface Sub {
+  name: string; notes: number; assignment: number; test: number; cat1Total: number; cat2Total: number;
+  examScore: number; midtermCA1: number; midtermCA2: number; score: number; grade: string; remark: string;
+}
+const emptySub = (name: string): Sub => ({ name, notes: 0, assignment: 0, test: 0, cat1Total: 0, cat2Total: 0, examScore: 0, midtermCA1: 0, midtermCA2: 0, score: 0, grade: '', remark: '' });
+type NumField = 'notes' | 'assignment' | 'test' | 'cat1Total' | 'cat2Total' | 'examScore' | 'midtermCA1' | 'midtermCA2';
+
+const initialForm = {
+  term: 'First' as Term, resultType: 'CAT1' as ResultType, teacherComment: '', principalComment: '',
+  house: '', club: '', age: '', gender: '', dob: '', height: '', weight: '', favColor: '', classSize: '',
+  gradingScaleVariant: 'waec' as GradingScaleVariant,
+};
+const opts = (a: readonly string[]): Opt[] => a.map((x) => ({ label: x, value: x }));
+
+/** Recompute total/grade/remark for a subject under the active result type. */
+function rescore(s: Sub, type: ResultType): Sub {
+  const o = { ...s };
+  if (type === 'Midterm') {
+    o.score = Math.min(20, o.midtermCA1 + o.midtermCA2);
+    const g = calculateGradeWithScale((o.score / 20) * 100, MIDTERM_GRADING_SCALE);
+    o.grade = g.grade; o.remark = g.remark;
+  } else if (type === 'Examination') {
+    o.score = Math.min(100, o.cat1Total + o.cat2Total + o.examScore);
+    const g = resultsService.calculateGrade(o.score); o.grade = g.grade; o.remark = g.remark;
+  } else {
+    o.score = Math.min(20, o.notes + o.assignment + o.test);
+    const g = resultsService.calculateCATGrade(o.score); o.grade = g.grade; o.remark = g.remark;
+  }
+  return o;
+}
+
+export function ResultWizard({ visible, onClose, students, session, user, classSubjects, onSaved }: {
+  visible: boolean; onClose: () => void; students: Student[]; session: Session | null; user: User;
+  classSubjects: Record<string, string[]>; onSaved: () => void;
+}) {
+  const [step, setStep] = useState('student');
+  const [saving, setSaving] = useState(false);
+  const [student, setStudent] = useState<Student | null>(null);
+  const [f, setF] = useState(initialForm);
+  const [att, setAtt] = useState({ opened: 140, present: 0, absent: 0 });
+  const [aff, setAff] = useState<Record<string, number>>(buildDefaultRatings(AFFECTIVE_TRAITS));
+  const [psy, setPsy] = useState<Record<string, number>>(buildDefaultRatings(PSYCHOMOTOR_SKILLS));
+  const [subs, setSubs] = useState<Sub[]>([]);
+  const [checklist, setChecklist] = useState<ChecklistDomain[]>(buildDefaultChecklist());
+  const [rated, setRated] = useState<RatedDomain[]>(buildDefaultRatedDomains());
+  const [newSub, setNewSub] = useState('');
+
+  const style: ReportStyle = getReportStyle(student?.class || '', f.resultType);
+  const isMid = f.resultType === 'Midterm';
+  const checklistOnly = style === 'preschool' && !isMid;
+  const caStyle = style === 'nursery' || style === 'primary'; // single C.A. (40) + Exam (60)
+
+  const reset = () => {
+    setStep('student'); setStudent(null); setF(initialForm); setAtt({ opened: 140, present: 0, absent: 0 });
+    setAff(buildDefaultRatings(AFFECTIVE_TRAITS)); setPsy(buildDefaultRatings(PSYCHOMOTOR_SKILLS));
+    setSubs([]); setChecklist(buildDefaultChecklist()); setRated(buildDefaultRatedDomains()); setNewSub('');
+  };
+  useEffect(() => { if (!visible) reset(); }, [visible]);
+
+  const pickStudent = (id: string) => {
+    const st = students.find((x) => x.$id === id); if (!st) return;
+    setStudent(st);
+    const names = classSubjects[st.class]?.length ? classSubjects[st.class] : getSubjectsByCategory(st.class);
+    setSubs(names.map((n) => rescore(emptySub(n), f.resultType)));
+  };
+  const changeType = (t: ResultType) => { setF((x) => ({ ...x, resultType: t })); setSubs((p) => p.map((s) => rescore(s, t))); };
+
+  const max: Record<NumField, number> = { notes: 5, assignment: 5, test: 10, cat1Total: caStyle ? 40 : 20, cat2Total: 20, examScore: 60, midtermCA1: 10, midtermCA2: 10 };
+  const setScore = (i: number, field: NumField, raw: string) => {
+    const val = Math.min(max[field], Math.max(0, parseFloat(raw) || 0));
+    setSubs((p) => p.map((s, j) => (j === i ? rescore({ ...s, [field]: val }, f.resultType) : s)));
+  };
+  const addSub = () => {
+    const n = newSub.trim();
+    if (!n) return toast.error('Enter a subject name');
+    if (subs.some((s) => s.name.toLowerCase() === n.toLowerCase())) return toast.error('Subject already added');
+    setSubs([...subs, rescore(emptySub(n), f.resultType)]); setNewSub('');
+  };
+
+  const total = subs.reduce((a, s) => a + (s.score || 0), 0);
+  const avg = subs.length ? total / subs.length : 0;
+
+  const fields: { key: NumField; label: string; max: number }[] = useMemo(() => {
+    if (isMid) return [{ key: 'midtermCA1', label: '1st C.A.', max: 10 }, { key: 'midtermCA2', label: '2nd C.A.', max: 10 }];
+    if (f.resultType === 'Examination')
+      return caStyle ? [{ key: 'cat1Total', label: 'C.A.', max: 40 }, { key: 'examScore', label: 'Exam', max: 60 }]
+        : [{ key: 'cat1Total', label: 'CAT 1', max: 20 }, { key: 'cat2Total', label: 'CAT 2', max: 20 }, { key: 'examScore', label: 'Exam', max: 60 }];
+    return [{ key: 'notes', label: 'Notes', max: 5 }, { key: 'assignment', label: 'Assign.', max: 5 }, { key: 'test', label: 'Test', max: 10 }];
+  }, [isMid, f.resultType, caStyle]);
+
+  const hint = isMid ? 'Enter 1st C.A. (max 10) + 2nd C.A. (max 10). Total = 20, graded as a percentage.'
+    : f.resultType === 'Examination'
+      ? caStyle ? 'C.A. (max 40) + Exam (max 60). Total = 100.' : 'CAT 1 (max 20) + CAT 2 (max 20) + Exam (max 60). Total = 100.'
+      : `${f.resultType === 'CAT1' ? 'CAT 1' : 'CAT 2'}: Notes (5) + Assignment (5) + Test (10). Total = 20.`;
+
+  const save = async () => {
+    if (!student || !session) return toast.error('Select a student and ensure an active session exists');
+    if (!checklistOnly && !subs.length) return toast.error('Add at least one subject');
+    setSaving(true);
+    let totalScore = 0, averageScore = 0, overallGrade = '';
+    if (!checklistOnly) {
+      totalScore = total;
+      if (isMid) { averageScore = subs.length ? (total / (subs.length * 20)) * 100 : 0; overallGrade = calculateGradeWithScale(averageScore, MIDTERM_GRADING_SCALE).grade; }
+      else { averageScore = avg; overallGrade = resultsService.calculateGrade(avg).grade; }
+    }
+    try {
+      const saved = await resultsService.create({
+        studentId: student.$id, studentName: student.name, admissionNumber: student.admissionNumber, class: student.class,
+        term: f.term, session: session.year, resultType: f.resultType, subjects: checklistOnly ? [] : subs,
+        totalScore, averageScore, overallGrade, teacherComment: f.teacherComment, principalComment: f.principalComment,
+        published: false, createdBy: user.$id, attendance: att,
+        affectiveDomain: style === 'nursery' || checklistOnly ? undefined : aff,
+        psychomotorSkills: style === 'nursery' || checklistOnly ? undefined : psy,
+        house: f.house, club: f.club, age: f.age, gender: f.gender, dob: f.dob, height: f.height, weight: f.weight,
+        favColor: f.favColor, classSize: f.classSize,
+        gradingScaleVariant: style === 'standard' ? f.gradingScaleVariant : undefined,
+        checklistDomains: checklistOnly ? checklist : undefined,
+        ratedDomains: style === 'nursery' && !isMid ? rated : undefined,
+      });
+      if (saved.storageSource === 'sheets_fallback') toast.warning('Result saved to backup storage — the main database is full. It will still show up everywhere as normal.');
+      else toast.success('Result saved as draft');
+      onSaved(); onClose();
+    } catch (e: any) { toast.error(e.message || 'Failed to save result'); }
+    finally { setSaving(false); }
+  };
+
+  const nextBtn = (to: string, label: string) => <Button title={label} onPress={() => setStep(to)} full />;
+  const steps: Opt[] = [{ label: '1 Student', value: 'student' }, { label: '2 Scores', value: 'scores' }, { label: '3 Report', value: 'report' }, { label: '4 Notes', value: 'comments' }];
+
+  return (
+    <Sheet visible={visible} onClose={onClose} full title="Create New Result" subtitle={`Session: ${session?.year ?? '—'}`}>
+      <Segmented value={step} options={steps} onChange={(v) => { if (v === 'student' || student) setStep(v); }} />
+
+      {step === 'student' && (
+        <View style={{ gap: 14 }}>
+          <Select label="Student" required value={student?.$id || ''} onChange={pickStudent}
+            options={students.map((s) => ({ label: `${s.name} (${s.admissionNumber}) — ${s.class}`, value: s.$id }))} placeholder="Choose a student" />
+          {student && (<>
+            <Select label="Term" required value={f.term} onChange={(v) => setF({ ...f, term: v as Term })} options={[{ label: 'First Term', value: 'First' }, { label: 'Second Term', value: 'Second' }, { label: 'Third Term', value: 'Third' }]} />
+            <Select label="Result Type" required value={f.resultType} onChange={(v) => changeType(v as ResultType)}
+              options={[{ label: 'CAT 1', value: 'CAT1' }, { label: 'CAT 2', value: 'CAT2' }, { label: 'Examination (Term Result)', value: 'Examination' }, { label: 'Midterm', value: 'Midterm' }]} />
+            <Input label="Age" placeholder="e.g. 12yrs 5'" value={f.age} onChangeText={(v) => setF({ ...f, age: v })} />
+            <Select label="House" value={f.house} onChange={(v) => setF({ ...f, house: v })} options={opts(HOUSE_OPTIONS)} />
+            <Select label="Club / Society" value={f.club} onChange={(v) => setF({ ...f, club: v })} options={opts(CLUB_OPTIONS)} />
+            <Select label="Gender" value={f.gender} onChange={(v) => setF({ ...f, gender: v })} options={opts(['Male', 'Female'])} />
+            <Input label="Date of Birth" placeholder="YYYY-MM-DD" value={f.dob} onChangeText={(v) => setF({ ...f, dob: v })} />
+            {style === 'preschool' && <Input label="Class Size" keyboardType="number-pad" placeholder="e.g. 10" value={f.classSize} onChangeText={(v) => setF({ ...f, classSize: v })} />}
+            {(style === 'preschool' || style === 'primary' || style === 'standard') && (<>
+              <Input label="Height" placeholder="e.g. 76.0 cm" value={f.height} onChangeText={(v) => setF({ ...f, height: v })} />
+              <Input label="Weight" placeholder="e.g. 25.0 kg" value={f.weight} onChangeText={(v) => setF({ ...f, weight: v })} />
+            </>)}
+            {(style === 'primary' || style === 'standard') && <Input label="Favourite Colour" placeholder="e.g. Lilac" value={f.favColor} onChangeText={(v) => setF({ ...f, favColor: v })} />}
+            {style === 'standard' && !isMid && (
+              <Select label="Grading Scale" value={f.gradingScaleVariant} onChange={(v) => setF({ ...f, gradingScaleVariant: v as GradingScaleVariant })}
+                options={[{ label: 'Standard (A–F)', value: 'waec' }, { label: 'Genius Scale (A1–F9)', value: 'genius' }]} />
+            )}
+            {nextBtn('scores', checklistOnly ? 'Next: Skills Checklist →' : 'Next: Enter Scores →')}
+          </>)}
+        </View>
+      )}
+
+      {step === 'scores' && (checklistOnly ? (
+        <View style={{ gap: 14 }}>
+          <Muted>Tap E (Excellent), S (Satisfactory) or N (Needs Improvement) for each skill.</Muted>
+          <ChecklistEditor domains={checklist} onChange={setChecklist} />
+          {nextBtn('report', 'Next: Report Details →')}
+        </View>
+      ) : (
+        <View style={{ gap: 12 }}>
+          <Card style={{ backgroundColor: '#fafafa' }}>
+            <View style={{ flexDirection: 'row', gap: 8, alignItems: 'flex-end' }}>
+              <View style={{ flex: 1 }}><Input label="Add subject" placeholder="e.g. Basic Science" value={newSub} onChangeText={setNewSub} onSubmitEditing={addSub} /></View>
+              <Button variant="secondary" icon="plus" title="Add" onPress={addSub} />
+            </View>
+          </Card>
+          <Muted style={{ fontSize: 12 }}>{hint}</Muted>
+          {subs.map((s, i) => (
+            <Card key={`${s.name}-${i}`}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                <Text style={{ fontWeight: '700', flex: 1 }}>{s.name}</Text>
+                <Button small variant="ghost" icon="x" onPress={() => setSubs(subs.filter((_, j) => j !== i))} />
+              </View>
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                {fields.map((fl) => (
+                  <View key={fl.key} style={{ flex: 1 }}>
+                    <NumInput label={`${fl.label} /${fl.max}`} value={s[fl.key] ? String(s[fl.key]) : ''} onChangeText={(v) => setScore(i, fl.key, v)} style={{ textAlign: 'center' }} />
+                  </View>
+                ))}
+              </View>
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 6, backgroundColor: '#f6f6f6', borderRadius: 8, padding: 8 }}>
+                <Text>Total: <Text style={{ fontWeight: '800' }}>{s.score}</Text></Text>
+                <Text>Grade: <Text style={{ fontWeight: '800', color: colors.green }}>{s.grade || '—'}</Text></Text>
+                <Text style={{ color: colors.muted }}>{s.remark || '—'}</Text>
+              </View>
+            </Card>
+          ))}
+          <Card style={{ backgroundColor: colors.greenSoft, borderColor: '#bbf7d0' }}>
+            <KV k="Total cumulative" v={total} bold /><KV k="Average" v={`${avg.toFixed(1)}${isMid ? '' : '%'}`} bold /><KV k="Subjects" v={subs.length} bold />
+          </Card>
+          {nextBtn('report', 'Next: Report Details →')}
+        </View>
+      ))}
+
+      {step === 'report' && (
+        <View style={{ gap: 14 }}>
+          <Field label="Attendance summary" />
+          <View style={{ flexDirection: 'row', gap: 8 }}>
+            {([['opened', 'School opened'], ['present', 'Present'], ['absent', 'Absent']] as const).map(([k, l]) => (
+              <View key={k} style={{ flex: 1 }}><Input label={l} keyboardType="number-pad" value={att[k] ? String(att[k]) : ''} onChangeText={(v) => setAtt({ ...att, [k]: Math.max(0, parseInt(v) || 0) })} /></View>
+            ))}
+          </View>
+          {att.opened > 0 && <Muted style={{ fontSize: 12 }}>Attendance rate: {((att.present / att.opened) * 100).toFixed(1)}%</Muted>}
+          {style === 'nursery' && !isMid ? <RatedDomainEditor domains={rated} onChange={setRated} />
+            : checklistOnly ? <Muted>Pre-school reports don't use Affective/Psychomotor ratings.</Muted>
+            : (<>
+              <RatingTable title="Affective Domain" labels={AFFECTIVE_TRAITS} values={aff} onChange={(l, v) => setAff((a) => ({ ...a, [l]: v }))} />
+              <RatingTable title="Psychomotor Skills" labels={PSYCHOMOTOR_SKILLS} values={psy} onChange={(l, v) => setPsy((a) => ({ ...a, [l]: v }))} />
+            </>)}
+          {nextBtn('comments', 'Next: Comments →')}
+        </View>
+      )}
+
+      {step === 'comments' && (
+        <View style={{ gap: 14 }}>
+          <Input label="Class teacher's comment" multiline placeholder="Write a comment about the student's performance…" value={f.teacherComment} onChangeText={(v) => setF({ ...f, teacherComment: v })} />
+          <Input label="Principal's comment (optional)" multiline value={f.principalComment} onChangeText={(v) => setF({ ...f, principalComment: v })} />
+          <Card style={{ backgroundColor: '#fafafa' }}>
+            <KV k="Student" v={student?.name ?? '—'} /><KV k="Class" v={student?.class ?? '—'} />
+            <KV k="Type" v={`${f.term} term · ${f.resultType}`} />
+            {!checklistOnly && <KV k="Average" v={`${avg.toFixed(1)}${isMid ? '' : '%'}`} bold />}
+          </Card>
+          <Button title="Save result" icon="save" onPress={save} loading={saving} full />
+          <Muted style={{ fontSize: 12 }}><Icon name="info" size={12} /> Saved as a draft — publish it from the list to make it visible to parents.</Muted>
+        </View>
+      )}
+    </Sheet>
+  );
+}
