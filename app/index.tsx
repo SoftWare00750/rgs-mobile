@@ -38,16 +38,10 @@ export default function Index() {
           </View>
         </View>
         <View style={{ gap: 10 }}>
-          <Button
-  full
-  title="Sign in (Teacher / Parent)"
-  onPress={() => router.push('/auth/login')}
-  style={{ backgroundColor: '#16010100' }}
-  textStyle={{ color: 'rgba(255, 255, 255, 0)' }}
-/>
+          <Button full title="Sign in (Teacher / Parent)" onPress={() => router.push('/auth/login')} style={{ backgroundColor: '#ffffff0e' }} />
           <Button full variant="outline" title="Create an account" onPress={() => router.push('/auth/register')} />
           <Pressable onPress={() => router.push('/auth/admin')} style={{ alignItems: 'center', padding: 12 }}>
-            <Text style={{ color: 'rgba(255,255,255,0.45)', fontWeight: '600' }}>Admin / School Owner portal →</Text>
+            <Text style={{ color: 'rgba(255,255,255,0.5)', fontWeight: '600' }}>Admin / School Owner portal →</Text>
           </Pressable>
           <Pressable onPress={() => router.push('/plans')} style={{ alignItems: 'center' }}>
             <Text style={{ color: 'rgba(255,255,255,0.45)', fontSize: 13 }}>View pricing</Text>
