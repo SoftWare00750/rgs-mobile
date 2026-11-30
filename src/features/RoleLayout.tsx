@@ -4,12 +4,12 @@ import { Feather } from '@expo/vector-icons';
 import { useAuth } from '../store/auth';
 import { UserRole } from '../lib/types';
 import { roleColor, colors } from '../theme';
-import { Loading } from '../ui';
+import { BrandedLoading } from '../ui/BrandedLoading';
 
 /** Guards a role's route group (port of web ProtectedRoute) and sets the role-coloured header. */
 export function RoleStack({ role, titles }: { role: UserRole; titles: Record<string, string> }) {
   const { user, ready } = useAuth();
-  if (!ready) return <Loading />;
+  if (!ready) return <BrandedLoading />;
   if (!user) return <Redirect href="/auth/login" />;
   if (user.role !== role) return <Redirect href={`/${user.role}/dashboard` as any} />;
   return (

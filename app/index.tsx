@@ -2,7 +2,8 @@ import { Image, ImageBackground, Pressable, ScrollView, Text, View } from 'react
 import { Redirect, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '../src/store/auth';
-import { Button, Icon, IconName, Loading } from '../src/ui';
+import { Button, Icon, IconName } from '../src/ui';
+import { BrandedLoading } from '../src/ui/BrandedLoading';
 
 const FEATURES: { icon: IconName; label: string }[] = [
   { icon: 'users', label: 'Multi-role access' }, { icon: 'file-text', label: 'PDF result sheets' },
@@ -13,7 +14,7 @@ export default function Index() {
   const { user, ready } = useAuth();
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  if (!ready) return <Loading />;
+  if (!ready) return <BrandedLoading />;
   if (user) return <Redirect href={`/${user.role}/dashboard` as any} />;
 
   return (

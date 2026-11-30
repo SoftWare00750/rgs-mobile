@@ -70,3 +70,25 @@ src/ui/         Buttons, inputs, sheets, toasts
 * **Offline cache** is not encrypted beyond OS file protection (the web version encrypted it). It contains
   student data — keep device screen locks on, or swap in an encrypted store (e.g. `react-native-mmkv`).
 * Parents view results in-app only (same as web); PDF export is for teachers/admins.
+
+## Building an installable Android APK (no Play Store needed)
+
+```bash
+npm install -g eas-cli        # once
+eas login
+eas build -p android --profile production   # signed APK, version code auto-increments
+```
+
+EAS creates and stores the signing key on the first build – **keep using the same key**, because Android only
+installs an update over an existing install when the signature matches.
+On the phone: open the build's download link → allow "Install unknown apps" for the browser/file manager when asked → install.
+Play Protect may show an "unrecognised developer" prompt for any app installed outside the Play Store; choose
+*More details → Install anyway*. Distribution through Google Play removes that prompt.
+
+Permissions the app requests: internet, camera (take student photos), photo access (logos/signatures/photos).
+Microphone and draw-over-apps are explicitly blocked; app data is excluded from Android backups.
+
+## Loading screen
+`src/ui/BrandedLoading.tsx` is shown while the saved session is restored. It matches the native splash
+(`expo-splash-screen` plugin in `app.json`, artwork `assets/splash-icon.png`). Minimum display time is
+`MIN_LOADING_MS` in `app/_layout.tsx`.

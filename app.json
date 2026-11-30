@@ -16,17 +16,30 @@
     },
     "android": {
       "package": "com.rgs.mobile",
-      "permissions": [
-        "android.permission.RECORD_AUDIO"
+      "allowBackup": false,
+      "blockedPermissions": [
+        "android.permission.RECORD_AUDIO",
+        "android.permission.SYSTEM_ALERT_WINDOW"
       ]
     },
     "plugins": [
       "expo-router",
       "expo-secure-store",
       [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash-icon.png",
+          "backgroundColor": "#FAFAFA",
+          "imageWidth": 180,
+          "resizeMode": "contain"
+        }
+      ],
+      [
         "expo-image-picker",
         {
-          "photosPermission": "Allow RGS to access your photos for logos, signatures and student photos."
+          "photosPermission": "Allow RGS to access your photos for logos, signatures and student photos.",
+          "cameraPermission": "Allow RGS to use the camera to take student photos.",
+          "microphonePermission": false
         }
       ]
     ],
