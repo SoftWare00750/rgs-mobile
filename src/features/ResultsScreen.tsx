@@ -23,6 +23,7 @@ export function ResultsScreen({ mode }: { mode: 'teacher' | 'admin' }) {
   const [classSubjects, setClassSubjects] = useState<Record<string, string[]>>({});
   const [session, setSession] = useState<Session | null>(null);
   const [wizard, setWizard] = useState(false);
+  const [editing, setEditing] = useState<Result | null>(null);
   const [view, setView] = useState<Result | null>(null);
   const [del, setDel] = useState<Result | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -97,6 +98,7 @@ export function ResultsScreen({ mode }: { mode: 'teacher' | 'admin' }) {
             <Text>Grade <Text style={{ fontWeight: '800', color: colors.green }}>{r.overallGrade || '—'}</Text></Text>
           </View>
           <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 2, marginTop: 4 }}>
+            {mode === 'teacher' && <IconButton icon="edit-2" onPress={() => setEditing(r)} />}
             <IconButton icon={r.published ? 'eye-off' : 'globe'} onPress={() => toggle(r)} />
             <IconButton icon={busy === r.$id ? 'loader' : 'download'} onPress={() => pdf(r)} />
             <IconButton icon="trash-2" danger onPress={() => setDel(r)} />
@@ -104,7 +106,7 @@ export function ResultsScreen({ mode }: { mode: 'teacher' | 'admin' }) {
         </Card>
       ))}
 
-      {mode === 'teacher' && <ResultWizard visible={wizard} onClose={() => setWizard(false)} students={students} session={session} user={user} classSubjects={classSubjects} onSaved={load} />}
+      {mode === 'teacher' && <ResultWizard visible={wizard || !!editing} editing={editing} onClose={() => { setWizard(false); setEditing(null); }} students={students} session={session} user={user} classSubjects={classSubjects} onSaved={load} />}
       <ResultDetail result={view} onClose={() => setView(null)} onPdf={view ? () => pdf(view) : undefined} pdfBusy={!!view && busy === view.$id} />
       <Confirm visible={!!del} title="Delete result?" message={`This permanently deletes ${del?.studentName}'s ${del?.resultType} result.`} onConfirm={remove} onCancel={() => setDel(null)} />
     </Screen>

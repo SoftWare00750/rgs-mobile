@@ -65,8 +65,12 @@ export const resultsService = {
   },
   async update(id: string, d: Partial<Result>): Promise<Result> {
     const body: Record<string, unknown> = {};
-    (['subjects', 'teacherComment', 'principalComment', 'published', 'attendance', 'affectiveDomain',
+    // Everything on the result sheet can be corrected: header fields, scores, comments, ratings…
+    (['studentName', 'admissionNumber', 'class', 'term', 'session', 'resultType',
+      'subjects', 'teacherComment', 'principalComment', 'published', 'attendance', 'affectiveDomain',
       'psychomotorSkills', 'house', 'club', 'age'] as const).forEach((k) => { if (d[k] !== undefined) body[k] = d[k]; });
+    // Report-sheet extras (gender, dob, checklists, …) — merged server-side into `extra_data`.
+    EXTRA_KEYS.forEach((k) => { if ((d as any)[k] !== undefined) body[k] = (d as any)[k]; });
     const r = await api.patch<B>(`/results/${id}`, body);
     await clearByPrefix('results:');
     return map(r);

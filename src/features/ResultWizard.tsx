@@ -1,5 +1,6 @@
 /**
- * Create-result wizard (port of web teacher/results dialog).
+ * Create/edit-result wizard (port of web teacher/results dialog).
+ * Pass `editing` to open an existing result for correction instead of creating a new one.
  * Steps: 1 Student → 2 Scores → 3 Report → 4 Comments. The scores/report steps
  * adapt to the class level via getReportStyle() — see README.
  */
@@ -10,7 +11,7 @@ import { colors } from '../theme';
 import { RatingTable, ChecklistEditor, RatedDomainEditor } from './RatingEditors';
 import { resultsService } from '../services/results';
 import {
-  Student, Term, ResultType, Session, User, AFFECTIVE_TRAITS, PSYCHOMOTOR_SKILLS, HOUSE_OPTIONS, CLUB_OPTIONS,
+  Student, Result, Term, ResultType, Session, User, AFFECTIVE_TRAITS, PSYCHOMOTOR_SKILLS, HOUSE_OPTIONS, CLUB_OPTIONS,
   buildDefaultRatings, getSubjectsByCategory, getReportStyle, ReportStyle, ChecklistDomain, buildDefaultChecklist,
   RatedDomain, buildDefaultRatedDomains, GradingScaleVariant, MIDTERM_GRADING_SCALE, calculateGradeWithScale,
 } from '../lib/types';
@@ -46,9 +47,9 @@ function rescore(s: Sub, type: ResultType): Sub {
   return o;
 }
 
-export function ResultWizard({ visible, onClose, students, session, user, classSubjects, onSaved }: {
+export function ResultWizard({ visible, onClose, students, session, user, classSubjects, onSaved, editing }: {
   visible: boolean; onClose: () => void; students: Student[]; session: Session | null; user: User;
-  classSubjects: Record<string, string[]>; onSaved: () => void;
+  classSubjects: Record<string, string[]>; onSaved: () => void; editing?: Result | null;
 }) {
   const [step, setStep] = useState('student');
   const [saving, setSaving] = useState(false);
@@ -61,8 +62,10 @@ export function ResultWizard({ visible, onClose, students, session, user, classS
   const [checklist, setChecklist] = useState<ChecklistDomain[]>(buildDefaultChecklist());
   const [rated, setRated] = useState<RatedDomain[]>(buildDefaultRatedDomains());
   const [newSub, setNewSub] = useState('');
+  // Header fields that can be corrected when editing an existing result.
+  const [hd, setHd] = useState({ studentName: '', admissionNumber: '', class: '' });
 
-  const style: ReportStyle = getReportStyle(student?.class || '', f.resultType);
+  const style: ReportStyle = getReportStyle(editing ? hd.class : student?.class || '', f.resultType);
   const isMid = f.resultType === 'Midterm';
   const checklistOnly = style === 'preschool' && !isMid;
   const caStyle = style === 'nursery' || style === 'primary'; // single C.A. (40) + Exam (60)
@@ -71,8 +74,32 @@ export function ResultWizard({ visible, onClose, students, session, user, classS
     setStep('student'); setStudent(null); setF(initialForm); setAtt({ opened: 140, present: 0, absent: 0 });
     setAff(buildDefaultRatings(AFFECTIVE_TRAITS)); setPsy(buildDefaultRatings(PSYCHOMOTOR_SKILLS));
     setSubs([]); setChecklist(buildDefaultChecklist()); setRated(buildDefaultRatedDomains()); setNewSub('');
+    setHd({ studentName: '', admissionNumber: '', class: '' });
   };
   useEffect(() => { if (!visible) reset(); }, [visible]);
+
+  // Pre-fill every field from the result being edited.
+  useEffect(() => {
+    if (!visible || !editing) return;
+    const r = editing;
+    // The student may no longer be in the teacher's class list — fall back to a stand-in built from the result.
+    setStudent(students.find((x) => x.$id === r.studentId)
+      ?? ({ $id: r.studentId, name: r.studentName, admissionNumber: r.admissionNumber, class: r.class, parentId: '', createdAt: r.createdAt } as Student));
+    setHd({ studentName: r.studentName, admissionNumber: r.admissionNumber, class: r.class });
+    setF({
+      term: r.term, resultType: r.resultType, teacherComment: r.teacherComment ?? '', principalComment: r.principalComment ?? '',
+      house: r.house ?? '', club: r.club ?? '', age: r.age ?? '', gender: r.gender ?? '', dob: r.dob ?? '', height: r.height ?? '',
+      weight: r.weight ?? '', favColor: r.favColor ?? '', classSize: r.classSize ?? '', gradingScaleVariant: r.gradingScaleVariant ?? 'waec',
+    });
+    setAtt({ opened: r.attendance?.opened ?? 0, present: r.attendance?.present ?? 0, absent: r.attendance?.absent ?? 0 });
+    setAff({ ...buildDefaultRatings(AFFECTIVE_TRAITS), ...(r.affectiveDomain ?? {}) });
+    setPsy({ ...buildDefaultRatings(PSYCHOMOTOR_SKILLS), ...(r.psychomotorSkills ?? {}) });
+    setSubs((r.subjects ?? []).map((x) => ({ ...emptySub(x.name), ...x } as Sub)));
+    setChecklist(r.checklistDomains?.length ? r.checklistDomains : buildDefaultChecklist());
+    setRated(r.ratedDomains?.length ? r.ratedDomains : buildDefaultRatedDomains());
+    setStep('student');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visible, editing]);
 
   const pickStudent = (id: string) => {
     const st = students.find((x) => x.$id === id); if (!st) return;
@@ -111,7 +138,9 @@ export function ResultWizard({ visible, onClose, students, session, user, classS
       : `${f.resultType === 'CAT1' ? 'CAT 1' : 'CAT 2'}: Notes (5) + Assignment (5) + Test (10). Total = 20.`;
 
   const save = async () => {
-    if (!student || !session) return toast.error('Select a student and ensure an active session exists');
+    if (!student || (!editing && !session)) return toast.error('Select a student and ensure an active session exists');
+    if (editing && !(hd.studentName.trim() && hd.admissionNumber.trim() && hd.class.trim()))
+      return toast.error('Student name, admission number and class cannot be empty');
     if (!checklistOnly && !subs.length) return toast.error('Add at least one subject');
     setSaving(true);
     let totalScore = 0, averageScore = 0, overallGrade = '';
@@ -120,6 +149,28 @@ export function ResultWizard({ visible, onClose, students, session, user, classS
       if (isMid) { averageScore = subs.length ? (total / (subs.length * 20)) * 100 : 0; overallGrade = calculateGradeWithScale(averageScore, MIDTERM_GRADING_SCALE).grade; }
       else { averageScore = avg; overallGrade = resultsService.calculateGrade(avg).grade; }
     }
+    if (editing) {
+      try {
+        await resultsService.update(editing.$id, {
+          studentName: hd.studentName.trim(), admissionNumber: hd.admissionNumber.trim(), class: hd.class.trim(),
+          term: f.term, resultType: f.resultType, subjects: checklistOnly ? [] : subs,
+          teacherComment: f.teacherComment, principalComment: f.principalComment, attendance: att,
+          affectiveDomain: style === 'nursery' || checklistOnly ? undefined : aff,
+          psychomotorSkills: style === 'nursery' || checklistOnly ? undefined : psy,
+          house: f.house, club: f.club, age: f.age, gender: f.gender, dob: f.dob, height: f.height, weight: f.weight,
+          favColor: f.favColor, classSize: f.classSize,
+          gradingScaleVariant: style === 'standard' ? f.gradingScaleVariant : undefined,
+          checklistDomains: checklistOnly ? checklist : undefined,
+          ratedDomains: style === 'nursery' && !isMid ? rated : undefined,
+        });
+        toast.success('Result updated');
+        onSaved(); onClose();
+      } catch (e: any) { toast.error(e.message || 'Failed to update result'); }
+      finally { setSaving(false); }
+      return;
+    }
+    if (!session) { setSaving(false); return toast.error('Ensure an active session exists'); }
+
     try {
       const saved = await resultsService.create({
         studentId: student.$id, studentName: student.name, admissionNumber: student.admissionNumber, class: student.class,
@@ -145,13 +196,27 @@ export function ResultWizard({ visible, onClose, students, session, user, classS
   const steps: Opt[] = [{ label: '1 Student', value: 'student' }, { label: '2 Scores', value: 'scores' }, { label: '3 Report', value: 'report' }, { label: '4 Notes', value: 'comments' }];
 
   return (
-    <Sheet visible={visible} onClose={onClose} full title="Create New Result" subtitle={`Session: ${session?.year ?? '—'}`}>
+    <Sheet visible={visible} onClose={onClose} full title={editing ? 'Edit Result' : 'Create New Result'} subtitle={`Session: ${editing?.session ?? session?.year ?? '—'}`}>
       <Segmented value={step} options={steps} onChange={(v) => { if (v === 'student' || student) setStep(v); }} />
 
       {step === 'student' && (
         <View style={{ gap: 14 }}>
-          <Select label="Student" required value={student?.$id || ''} onChange={pickStudent}
-            options={students.map((s) => ({ label: `${s.name} (${s.admissionNumber}) — ${s.class}`, value: s.$id }))} placeholder="Choose a student" />
+          {editing?.published && (
+            <Card style={{ backgroundColor: '#fffbeb', borderColor: '#fcd34d' }}>
+              <Text style={{ color: '#78350f', fontSize: 13 }}>
+                <Icon name="alert-triangle" size={13} color="#78350f" /> This result is <Text style={{ fontWeight: '800' }}>published</Text>. Parents will see your corrections as soon as you save.
+              </Text>
+            </Card>
+          )}
+          {editing ? (<>
+            <Input label="Student name" required value={hd.studentName} onChangeText={(v) => setHd({ ...hd, studentName: v })} />
+            <Input label="Admission number" required value={hd.admissionNumber} onChangeText={(v) => setHd({ ...hd, admissionNumber: v })} />
+            <Select label="Class" required value={hd.class} onChange={(v) => setHd({ ...hd, class: v })}
+              options={Array.from(new Set([editing.class, ...Object.keys(classSubjects)])).map((c) => ({ label: c, value: c }))} />
+          </>) : (
+            <Select label="Student" required value={student?.$id || ''} onChange={pickStudent}
+              options={students.map((s) => ({ label: `${s.name} (${s.admissionNumber}) — ${s.class}`, value: s.$id }))} placeholder="Choose a student" />
+          )}
           {student && (<>
             <Select label="Term" required value={f.term} onChange={(v) => setF({ ...f, term: v as Term })} options={[{ label: 'First Term', value: 'First' }, { label: 'Second Term', value: 'Second' }, { label: 'Third Term', value: 'Third' }]} />
             <Select label="Result Type" required value={f.resultType} onChange={(v) => changeType(v as ResultType)}
@@ -242,12 +307,14 @@ export function ResultWizard({ visible, onClose, students, session, user, classS
           <Input label="Class teacher's comment" multiline placeholder="Write a comment about the student's performance…" value={f.teacherComment} onChangeText={(v) => setF({ ...f, teacherComment: v })} />
           <Input label="Principal's comment (optional)" multiline value={f.principalComment} onChangeText={(v) => setF({ ...f, principalComment: v })} />
           <Card style={{ backgroundColor: '#fafafa' }}>
-            <KV k="Student" v={student?.name ?? '—'} /><KV k="Class" v={student?.class ?? '—'} />
+            <KV k="Student" v={(editing ? hd.studentName : student?.name) || '—'} /><KV k="Class" v={(editing ? hd.class : student?.class) || '—'} />
             <KV k="Type" v={`${f.term} term · ${f.resultType}`} />
             {!checklistOnly && <KV k="Average" v={`${avg.toFixed(1)}${isMid ? '' : '%'}`} bold />}
           </Card>
-          <Button title="Save result" icon="save" onPress={save} loading={saving} full />
-          <Muted style={{ fontSize: 12 }}><Icon name="info" size={12} /> Saved as a draft — publish it from the list to make it visible to parents.</Muted>
+          <Button title={editing ? 'Save changes' : 'Save result'} icon="save" onPress={save} loading={saving} full />
+          <Muted style={{ fontSize: 12 }}><Icon name="info" size={12} /> {editing
+            ? 'Totals, grade and class positions are recalculated automatically.'
+            : 'Saved as a draft — publish it from the list to make it visible to parents.'}</Muted>
         </View>
       )}
     </Sheet>
