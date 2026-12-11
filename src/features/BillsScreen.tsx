@@ -67,15 +67,14 @@ export function BillsScreen({ mode }: { mode: Mode }) {
 
   const load = useCallback(async () => {
     setLoading(true);
-    try {
-      const [b, c, s] = await Promise.all([
-        billsService.getAll(),
-        isAdmin ? classesService.getAll() : Promise.resolve([] as Class[]),
-        isAdmin ? sessionsService.getActive().catch(() => null) : Promise.resolve(null),
-      ]);
-      setBills(b); setClasses(c); setActiveSession(s?.year ?? '');
-    } catch (e) { toast.error(errMsg(e, 'Failed to load bills')); }
-    finally { setLoading(false); }
+    // Load independently: a failed bills request must not hide the classes,
+    // otherwise the "New" button is disabled for no visible reason.
+    await Promise.all([
+      billsService.getAll().then(setBills).catch((e) => toast.error(errMsg(e, 'Failed to load bills'))),
+      isAdmin ? classesService.getAll().then(setClasses).catch((e) => toast.error(errMsg(e, 'Failed to load classes'))) : null,
+      isAdmin ? sessionsService.getActive().then((s) => setActiveSession(s?.year ?? '')).catch(() => {}) : null,
+    ]);
+    setLoading(false);
   }, [isAdmin]);
   useFocusEffect(useCallback(() => { load(); }, [load]));
 
