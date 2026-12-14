@@ -88,6 +88,11 @@ export const authService = {
     await remember(rows);
     return rows.map(mapUser);
   },
+  /** Admin + teacher names/signatures for this school. Unlike getAllUsers (admin-only) every role can call this, so teachers and parents can print the principal's signature too. */
+  async getSignatories(): Promise<void> {
+    const rows = await api.get<BackendUser[]>('/school/signatories');
+    await remember(rows);
+  },
   deleteUser: (id: string) => api.del(`/users/${id}`),
   async updateUser(id: string, data: { name?: string; phone?: string; signatureDataUrl?: string }): Promise<User> {
     const body: Record<string, unknown> = {};

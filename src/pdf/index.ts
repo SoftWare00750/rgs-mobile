@@ -20,13 +20,13 @@ async function inline(url?: string | null): Promise<string | null> {
     const r = await FileSystem.downloadAsync(url, tmp);
     const b64 = await FileSystem.readAsStringAsync(r.uri, { encoding: FileSystem.EncodingType.Base64 });
     await FileSystem.deleteAsync(r.uri, { idempotent: true });
-    return `data:image/${/png/i.test(url) ? 'png' : 'jpeg'};base64,${b64}`;
+    return `data:image/${/\.png(\?|$)/i.test(url) ? 'png' : 'jpeg'};base64,${b64}`;
   } catch { return url; }
 }
 
 async function buildContext(result: Result): Promise<PdfContext> {
   // Best-effort refreshes — everything falls back to what is cached on-device.
-  await Promise.allSettled([authService.getAllUsers()]);
+  await Promise.allSettled([authService.getSignatories()]);
   const people = await getPeople();
   const school: SchoolInfo | null = await schoolService.get().catch(() => null);
   if (school && !school.logo && school.logoUrl) school.logo = (await inline(school.logoUrl)) || undefined;
@@ -34,11 +34,18 @@ async function buildContext(result: Result): Promise<PdfContext> {
   let photo: string | null = null;
   try {
     const list = await studentsService.getByClass(result.class);
-    photo = (list.find((s) => s.admissionNumber === result.admissionNumber || s.$id === result.studentId)?.photo) || null;
-  } catch { /* no photo */ }
+    photo = (list.find((s) => s.$id === result.studentId || s.admissionNumber === result.admissionNumber)?.photo) || null;
+  } catch { /* fall through to the full list */ }
+  if (!photo) {
+    try {
+      const all = await studentsService.getAll();
+      photo = (all.find((s) => s.$id === result.studentId || s.admissionNumber === result.admissionNumber)?.photo) || null;
+    } catch { /* no photo */ }
+  }
 
   const teacher = people[result.createdBy];
-  const principal = Object.values(people).find((p) => p.role === 'admin');
+  const admins = Object.values(people).filter((p) => p.role === 'admin');
+  const principal = admins.find((p) => p.signature) || admins[0];
   return {
     school, photo: await inline(photo),
     teacher: { name: teacher?.name, signature: await inline(teacher?.signature) },

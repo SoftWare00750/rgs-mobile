@@ -1,0 +1,141 @@
+diff --git a/src/pdf/buildHtml.ts b/src/pdf/buildHtml.ts
+index c8b8c4e..a674eb8 100644
+--- a/src/pdf/buildHtml.ts
++++ b/src/pdf/buildHtml.ts
+@@ -53,6 +53,9 @@ td,th{border:1px solid #e3c2c7;padding:2.5px 4px;vertical-align:middle}
+ .sig>div{flex:1;text-align:center;font-size:8px}
+ .sig .box{height:40px;border-bottom:1px solid #444;display:flex;align-items:flex-end;justify-content:center}
+ .sig img{max-height:38px;max-width:100%}
++.sig .stampbox{position:relative;height:64px;display:flex;align-items:center;justify-content:center}
++.sig .stampbox svg{position:absolute;left:50%;top:50%;width:62px;height:62px;margin:-31px 0 0 -31px;transform:rotate(-7deg);opacity:.85}
++.sig .stampbox img{position:relative;z-index:2;max-height:30px;max-width:90px}
+ .foot{display:flex;justify-content:space-between;margin-top:10px;font-size:8px}
+ .cp{text-align:center;color:#5a5a6a;font-size:7px;margin-top:6px;border-top:1px solid #4a4a4a;padding-top:3px}
+ .tick{color:#1f2a7a;font-weight:800;text-align:center}
+@@ -138,9 +141,20 @@ function subjectTable(cols: Col[], subjects: Subject[]) {
+ const comment = (title: string, text: string, name?: string) =>
+   `<div class="avoid"><div class="rt">${esc(title)}</div><div class="remark">${esc(s(text, ''))}</div>${name ? `<div class="small k">${esc(name.toUpperCase())}</div>` : ''}</div>`;
+ 
+-const sigRow = (l: string, ls: Signer, rl: string, rs: Signer) =>
+-  `<div class="sig avoid">${[[l, ls], [rl, rs]].map(([lab, sg]) =>
+-    `<div><div class="box">${(sg as Signer).signature ? `<img src="${(sg as Signer).signature}"/>` : ''}</div>${esc(lab as string)}</div>`).join('')}</div>`;
++const stampSvg = (name?: string) => {
++  const t = esc((name || 'SCHOOL').toUpperCase().slice(0, 26));
++  return `<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg"><g fill="none" stroke="#2b3f9c" stroke-width="2.4"><circle cx="50" cy="50" r="46"/><circle cx="50" cy="50" r="33" stroke-width="1.2"/></g>
++  <defs><path id="stc" d="M50,50 m-39,0 a39,39 0 1,1 78,0 a39,39 0 1,1 -78,0"/></defs>
++  <text font-size="9" font-weight="700" fill="#2b3f9c" font-family="Helvetica,Arial,sans-serif" text-anchor="middle"><textPath href="#stc" startOffset="50%">${t}</textPath></text>
++  <text x="50" y="54" font-size="9" font-weight="700" fill="#2b3f9c" text-anchor="middle" font-family="Helvetica,Arial,sans-serif">OFFICIAL</text></svg>`;
++};
++
++const sigRow = (l: string, ls: Signer, rl: string, rs: Signer, schoolName?: string) => {
++  const left = `<div><div class="box">${ls.signature ? `<img src="${ls.signature}"/>` : ''}</div>${esc(l)}</div>`;
++  // Principal: school stamp with the signature drawn over it
++  const right = `<div><div class="stampbox">${stampSvg(schoolName)}${rs.signature ? `<img src="${rs.signature}"/>` : ''}</div><div style="border-top:1px solid #444;padding-top:2px">${esc(rl)}</div></div>`;
++  return `<div class="sig avoid" style="align-items:flex-end">${left}${right}</div>`;
++};
+ 
+ const footer = (r: Result, ctx: PdfContext, next?: string) =>
+   `<div class="foot"><span>${esc(next || (r.term === 'Third' ? 'Next Session Begins' : 'Next Term Begins'))}: ____________________</span><span>Date: ${new Date().toLocaleDateString()}</span></div>
+@@ -166,7 +180,7 @@ function preschool(r: Result, ctx: PdfContext): string {
+   <div class="row" style="margin-top:6px"><div class="col">${left}</div><div class="col">${right}</div></div>
+   <div class="bar">Grading Key</div><div class="a" style="border:1px solid #e3c2c7;padding:3px;font-size:8px">${Object.entries(CHECKLIST_MARK_KEY).map(([k, v]) => `${k} = ${v}`).join('&nbsp;&nbsp;&nbsp;&nbsp;')}</div>
+   ${comment("Class Teacher's Remark", s(r.teacherComment, ''))}${comment("Head Teacher's Remark", s(r.principalComment, ''))}
+-  ${sigRow("Class Teacher's Signature", ctx.teacher, "Head Teacher's Signature", ctx.principal)}${footer(r, ctx)}`;
++  ${sigRow("Class Teacher's Signature", ctx.teacher, "Head Teacher's Signature", ctx.principal, ctx.school?.name)}${footer(r, ctx)}`;
+ }
+ 
+ // ── Nursery ─────────────────────────────────────────────────────────────────
+@@ -193,7 +207,7 @@ function nursery(r: Result, ctx: PdfContext): string {
+   <div class="col">${scaleBox(GRADING_SCALE, 'Grade Scale')}</div></div>
+   <div class="bar">Domain Rating Key</div><div class="a" style="border:1px solid #e3c2c7;padding:3px;font-size:8px">${NURSERY_RATING_KEY.map(esc).join('&nbsp;&nbsp;&nbsp;&nbsp;')}</div>
+   ${comment("Class Teacher's Remark", s(r.teacherComment, ''))}${comment("Head Teacher's Remark", s(r.principalComment, ''))}
+-  ${sigRow("Class Teacher's Signature", ctx.teacher, "Head Teacher's Signature", ctx.principal)}${footer(r, ctx)}`;
++  ${sigRow("Class Teacher's Signature", ctx.teacher, "Head Teacher's Signature", ctx.principal, ctx.school?.name)}${footer(r, ctx)}`;
+ }
+ 
+ // ── Primary ─────────────────────────────────────────────────────────────────
+@@ -218,7 +232,7 @@ function primary(r: Result, ctx: PdfContext): string {
+     ['Grade', s(r.overallGrade)], ['Position in Class', r.position ? ord(r.position) : 'N/A']])}</div>
+   <div class="col">${scaleBox(WAEC_GRADING_SCALE, 'Grade Scale')}</div></div>
+   ${comment("Class Teacher's Remark", s(r.teacherComment, ''))}${comment("Head Teacher's Remark", s(r.principalComment, ''))}
+-  ${sigRow("Class Teacher's Signature", ctx.teacher, "Head Teacher's Signature", ctx.principal)}${footer(r, ctx)}`;
++  ${sigRow("Class Teacher's Signature", ctx.teacher, "Head Teacher's Signature", ctx.principal, ctx.school?.name)}${footer(r, ctx)}`;
+ }
+ 
+ // ── Standard (JSS / SS) ─────────────────────────────────────────────────────
+@@ -247,7 +261,7 @@ function standard(r: Result, ctx: PdfContext): string {
+   <div class="col">${ratingTable('Affective Domain', AFFECTIVE_TRAITS, r.affectiveDomain)}${ratingTable('Psychomotor Domain', PSYCHOMOTOR_SKILLS, r.psychomotorSkills)}</div></div>
+   <div class="row" style="margin-top:6px"><div class="col">${scaleBox(scale, 'Grade Scale')}</div><div class="col">${ratingNotes()}</div></div>
+   ${comment("Teacher's Remark", s(r.teacherComment, ''), ctx.teacher.name)}${comment("Principal's Remark", s(r.principalComment, ''), ctx.principal.name)}
+-  ${sigRow("Teacher's Signature", ctx.teacher, "Principal's Signature", ctx.principal)}${footer(r, ctx)}`;
++  ${sigRow("Teacher's Signature", ctx.teacher, "Principal's Signature", ctx.principal, ctx.school?.name)}${footer(r, ctx)}`;
+ }
+ 
+ // ── Midterm ─────────────────────────────────────────────────────────────────
+@@ -275,7 +289,7 @@ function midterm(r: Result, ctx: PdfContext): string {
+   <div style="margin-top:8px;font-size:9px">${items.map(([k, v]) => `<span class="k">${esc(k)}:</span> <b>${esc(v)}</b>&nbsp;&nbsp;&nbsp;&nbsp;`).join('')}</div>
+   <div class="small" style="margin-top:4px"><b class="k">Grade Legend:</b> ${MIDTERM_GRADING_SCALE.map((g) => `${g.grade} (${g.min}-${g.max})`).join(',&nbsp; ')}</div>
+   ${comment("Class Teacher's Remark", s(r.teacherComment, ''), ctx.teacher.name)}${comment("Principal's Remark", s(r.principalComment, ''), ctx.principal.name)}
+-  ${sigRow("Class Teacher's Signature", ctx.teacher, "Principal's Signature & Stamp", ctx.principal)}${footer(r, ctx, 'Next School Begins')}`;
++  ${sigRow("Class Teacher's Signature", ctx.teacher, "Principal's Signature & Stamp", ctx.principal, ctx.school?.name)}${footer(r, ctx, 'Next School Begins')}`;
+ }
+ 
+ export function buildReportHtml(result: Result, ctx: PdfContext): string {
+diff --git a/src/pdf/index.ts b/src/pdf/index.ts
+index 638ed0a..47b781e 100644
+--- a/src/pdf/index.ts
++++ b/src/pdf/index.ts
+@@ -20,13 +20,13 @@ async function inline(url?: string | null): Promise<string | null> {
+     const r = await FileSystem.downloadAsync(url, tmp);
+     const b64 = await FileSystem.readAsStringAsync(r.uri, { encoding: FileSystem.EncodingType.Base64 });
+     await FileSystem.deleteAsync(r.uri, { idempotent: true });
+-    return `data:image/${/png/i.test(url) ? 'png' : 'jpeg'};base64,${b64}`;
++    return `data:image/${/\.png(\?|$)/i.test(url) ? 'png' : 'jpeg'};base64,${b64}`;
+   } catch { return url; }
+ }
+ 
+ async function buildContext(result: Result): Promise<PdfContext> {
+   // Best-effort refreshes — everything falls back to what is cached on-device.
+-  await Promise.allSettled([authService.getAllUsers()]);
++  await Promise.allSettled([authService.getSignatories()]);
+   const people = await getPeople();
+   const school: SchoolInfo | null = await schoolService.get().catch(() => null);
+   if (school && !school.logo && school.logoUrl) school.logo = (await inline(school.logoUrl)) || undefined;
+@@ -34,11 +34,18 @@ async function buildContext(result: Result): Promise<PdfContext> {
+   let photo: string | null = null;
+   try {
+     const list = await studentsService.getByClass(result.class);
+-    photo = (list.find((s) => s.admissionNumber === result.admissionNumber || s.$id === result.studentId)?.photo) || null;
+-  } catch { /* no photo */ }
++    photo = (list.find((s) => s.$id === result.studentId || s.admissionNumber === result.admissionNumber)?.photo) || null;
++  } catch { /* fall through to the full list */ }
++  if (!photo) {
++    try {
++      const all = await studentsService.getAll();
++      photo = (all.find((s) => s.$id === result.studentId || s.admissionNumber === result.admissionNumber)?.photo) || null;
++    } catch { /* no photo */ }
++  }
+ 
+   const teacher = people[result.createdBy];
+-  const principal = Object.values(people).find((p) => p.role === 'admin');
++  const admins = Object.values(people).filter((p) => p.role === 'admin');
++  const principal = admins.find((p) => p.signature) || admins[0];
+   return {
+     school, photo: await inline(photo),
+     teacher: { name: teacher?.name, signature: await inline(teacher?.signature) },
+diff --git a/src/services/auth.ts b/src/services/auth.ts
+index c908e7f..6db6b19 100644
+--- a/src/services/auth.ts
++++ b/src/services/auth.ts
+@@ -88,6 +88,11 @@ export const authService = {
+     await remember(rows);
+     return rows.map(mapUser);
+   },
++  /** Admin + teacher names/signatures for this school. Unlike getAllUsers (admin-only) every role can call this, so teachers and parents can print the principal's signature too. */
++  async getSignatories(): Promise<void> {
++    const rows = await api.get<BackendUser[]>('/school/signatories');
++    await remember(rows);
++  },
+   deleteUser: (id: string) => api.del(`/users/${id}`),
+   async updateUser(id: string, data: { name?: string; phone?: string; signatureDataUrl?: string }): Promise<User> {
+     const body: Record<string, unknown> = {};
