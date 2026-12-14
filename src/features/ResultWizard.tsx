@@ -6,7 +6,7 @@
  */
 import { useEffect, useMemo, useState } from 'react';
 import { Text, View } from 'react-native';
-import { Button, Card, Field, Input, KV, Muted, NumInput, Opt, Segmented, Select, Sheet, toast, Icon } from '../ui';
+import { Button, Card, CardTitle, Field, Input, KV, Muted, NumInput, Opt, Segmented, Select, Sheet, toast, Icon } from '../ui';
 import { colors } from '../theme';
 import { RatingTable, ChecklistEditor, RatedDomainEditor } from './RatingEditors';
 import { resultsService } from '../services/results';
@@ -154,7 +154,7 @@ export function ResultWizard({ visible, onClose, students, session, user, classS
         await resultsService.update(editing.$id, {
           studentName: hd.studentName.trim(), admissionNumber: hd.admissionNumber.trim(), class: hd.class.trim(),
           term: f.term, resultType: f.resultType, subjects: checklistOnly ? [] : subs,
-          teacherComment: f.teacherComment, principalComment: f.principalComment, attendance: att,
+          teacherComment: f.teacherComment, attendance: att,
           affectiveDomain: style === 'nursery' || checklistOnly ? undefined : aff,
           psychomotorSkills: style === 'nursery' || checklistOnly ? undefined : psy,
           house: f.house, club: f.club, age: f.age, gender: f.gender, dob: f.dob, height: f.height, weight: f.weight,
@@ -175,7 +175,7 @@ export function ResultWizard({ visible, onClose, students, session, user, classS
       const saved = await resultsService.create({
         studentId: student.$id, studentName: student.name, admissionNumber: student.admissionNumber, class: student.class,
         term: f.term, session: session.year, resultType: f.resultType, subjects: checklistOnly ? [] : subs,
-        totalScore, averageScore, overallGrade, teacherComment: f.teacherComment, principalComment: f.principalComment,
+        totalScore, averageScore, overallGrade, teacherComment: f.teacherComment,
         published: false, createdBy: user.$id, attendance: att,
         affectiveDomain: style === 'nursery' || checklistOnly ? undefined : aff,
         psychomotorSkills: style === 'nursery' || checklistOnly ? undefined : psy,
@@ -305,7 +305,10 @@ export function ResultWizard({ visible, onClose, students, session, user, classS
       {step === 'comments' && (
         <View style={{ gap: 14 }}>
           <Input label="Class teacher's comment" multiline placeholder="Write a comment about the student's performance…" value={f.teacherComment} onChangeText={(v) => setF({ ...f, teacherComment: v })} />
-          <Input label="Principal's comment (optional)" multiline value={f.principalComment} onChangeText={(v) => setF({ ...f, principalComment: v })} />
+          <Card style={{ backgroundColor: '#fafafa' }}>
+            <CardTitle>Head teacher's comment</CardTitle>
+            <Text style={{ color: colors.muted }}>{f.principalComment || 'To be added by the head teacher / administrator after you save this result.'}</Text>
+          </Card>
           <Card style={{ backgroundColor: '#fafafa' }}>
             <KV k="Student" v={(editing ? hd.studentName : student?.name) || '—'} /><KV k="Class" v={(editing ? hd.class : student?.class) || '—'} />
             <KV k="Type" v={`${f.term} term · ${f.resultType}`} />

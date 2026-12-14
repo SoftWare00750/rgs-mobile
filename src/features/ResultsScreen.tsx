@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Text, View } from 'react-native';
 import { useFocusEffect } from 'expo-router';
-import { Badge, Button, Card, Confirm, EmptyState, IconButton, Loading, Muted, PageHeader, Screen, Select, Sheet, toast } from '../ui';
+import { Badge, Button, Card, Confirm, EmptyState, IconButton, Input, Loading, Muted, PageHeader, Screen, Select, Sheet, toast } from '../ui';
 import { ResultWizard } from './ResultWizard';
 import { ResultDetail } from './ResultDetail';
 import { useAuth } from '../store/auth';
@@ -27,6 +27,9 @@ export function ResultsScreen({ mode }: { mode: 'teacher' | 'admin' }) {
   const [view, setView] = useState<Result | null>(null);
   const [del, setDel] = useState<Result | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [cmt, setCmt] = useState<Result | null>(null);
+  const [cmtText, setCmtText] = useState('');
+  const [cmtBusy, setCmtBusy] = useState(false);
   const [fClass, setFClass] = useState('all');
   const [fTerm, setFTerm] = useState('all');
 
@@ -64,6 +67,18 @@ export function ResultsScreen({ mode }: { mode: 'teacher' | 'admin' }) {
     try { await downloadResultPdf(r); } catch (e) { toast.error(errMsg(e, 'Failed to generate PDF')); }
     finally { setBusy(null); }
   };
+  const openComment = (r: Result) => { setCmt(r); setCmtText(r.principalComment ?? ''); };
+  const saveComment = async () => {
+    if (!cmt) return;
+    setCmtBusy(true);
+    try {
+      await resultsService.update(cmt.$id, { principalComment: cmtText.trim() });
+      toast.success("Head teacher's comment saved");
+      setCmt(null);
+      load();
+    } catch (e) { toast.error(errMsg(e, 'Failed to save comment')); }
+    finally { setCmtBusy(false); }
+  };
   const remove = async () => {
     if (!del) return;
     try { await resultsService.remove(del.$id); toast.success('Result deleted'); setDel(null); load(); }
@@ -99,6 +114,7 @@ export function ResultsScreen({ mode }: { mode: 'teacher' | 'admin' }) {
           </View>
           <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 2, marginTop: 4 }}>
             {mode === 'teacher' && <IconButton icon="edit-2" onPress={() => setEditing(r)} />}
+            {mode === 'admin' && <IconButton icon="message-square" color={r.principalComment ? colors.green : colors.fg} onPress={() => openComment(r)} />}
             <IconButton icon={r.published ? 'eye-off' : 'globe'} onPress={() => toggle(r)} />
             <IconButton icon={busy === r.$id ? 'loader' : 'download'} onPress={() => pdf(r)} />
             <IconButton icon="trash-2" danger onPress={() => setDel(r)} />
@@ -108,6 +124,12 @@ export function ResultsScreen({ mode }: { mode: 'teacher' | 'admin' }) {
 
       {mode === 'teacher' && <ResultWizard visible={wizard || !!editing} editing={editing} onClose={() => { setWizard(false); setEditing(null); }} students={students} session={session} user={user} classSubjects={classSubjects} onSaved={load} />}
       <ResultDetail result={view} onClose={() => setView(null)} onPdf={view ? () => pdf(view) : undefined} pdfBusy={!!view && busy === view.$id} />
+      <Sheet visible={!!cmt} onClose={() => setCmt(null)} title="Head teacher's comment"
+        subtitle={cmt ? `${cmt.studentName} · ${cmt.class} · ${cmt.term} · ${cmt.resultType}` : ''}
+        footer={<Button title="Save comment" icon="check" onPress={saveComment} loading={cmtBusy} />}>
+        {cmt?.teacherComment ? <Card style={{ backgroundColor: '#fafafa' }}><Muted>Class teacher's comment</Muted><Text>{cmt.teacherComment}</Text></Card> : null}
+        <Input label="Comment" multiline placeholder="Write the head teacher's / principal's remark…" value={cmtText} onChangeText={setCmtText} />
+      </Sheet>
       <Confirm visible={!!del} title="Delete result?" message={`This permanently deletes ${del?.studentName}'s ${del?.resultType} result.`} onConfirm={remove} onCancel={() => setDel(null)} />
     </Screen>
   );
