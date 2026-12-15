@@ -1,0 +1,312 @@
+diff --git a/README.md b/README.md
+index 7323b5b..04151ee 100644
+--- a/README.md
++++ b/README.md
+@@ -26,6 +26,16 @@ On a physical device use your computer's LAN IP, not `localhost`.
+ 
+ Build installable apps: `npm i -g eas-cli && eas build -p android` (or `-p ios`).
+ 
++## Ads (Google AdMob)
++
++AdSense does not serve inside native apps — **AdMob** is Google's product for that, and it pays out through the same Google account.
++Banner ads show at the bottom of every logged-in screen (not on login/signup/payment).
++
++- Ad unit IDs and the on/off switch come from the backend (`GET /api/app-config`), so you can change or pause ads without a new build.
++- The app ships with Google's **test** app IDs in `app.json`. Before releasing, replace `androidAppId` / `iosAppId` in the `react-native-google-mobile-ads` plugin entry with your real AdMob **app** IDs, and set the backend `ADMOB_BANNER_*` **unit** IDs.
++- The AdMob SDK is native code: **Expo Go no longer works**. Use `npx expo run:android` / `eas build --profile development`. In dev builds only Google test ads are shown.
++- A consent form (Google UMP) is shown automatically where law requires it.
++
+ ## What was ported
+ 
+ | Web (Next.js)                         | Mobile                                                         |
+diff --git a/app.json b/app.json
+index da68483..17d7c40 100644
+--- a/app.json
++++ b/app.json
+@@ -2,7 +2,7 @@
+   "expo": {
+     "name": "RGS",
+     "slug": "rgs-mobile",
+-    "version": "1.0.0",
++    "version": "1.1.0",
+     "scheme": "rgs",
+     "orientation": "portrait",
+     "icon": "./assets/icon.png",
+@@ -12,7 +12,8 @@
+       "bundleIdentifier": "com.rgs.mobile",
+       "infoPlist": {
+         "NSPhotoLibraryUsageDescription": "Used to attach student photos, school logos and signatures.",
+-        "ITSAppUsesNonExemptEncryption": false
++        "ITSAppUsesNonExemptEncryption": false,
++        "NSUserTrackingUsageDescription": "This identifier will be used to deliver more relevant ads to you."
+       }
+     },
+     "android": {
+@@ -46,6 +47,14 @@
+           "cameraPermission": "Allow RGS to use the camera to take student photos.",
+           "microphonePermission": false
+         }
++      ],
++      [
++        "react-native-google-mobile-ads",
++        {
++          "androidAppId": "ca-app-pub-6546274917472187~4176118849",
++          "iosAppId": "ca-app-pub-3940256099942544~1458002511",
++          "userTrackingPermission": "This identifier will be used to deliver more relevant ads to you."
++        }
+       ]
+     ],
+     "extra": {
+diff --git a/app/_layout.tsx b/app/_layout.tsx
+index f083f22..9467b32 100644
+--- a/app/_layout.tsx
++++ b/app/_layout.tsx
+@@ -7,6 +7,7 @@ import { ToastHost } from '../src/ui/toast';
+ import { useAuth } from '../src/store/auth';
+ import { authService } from '../src/services/auth';
+ import { loadToken, setUnauthorizedHandler } from '../src/lib/api';
++import { initAds } from '../src/ads';
+ 
+ // Keep the native splash visible until <BrandedLoading/> has rendered (it hides the splash itself).
+ SplashScreen.preventAutoHideAsync().catch(() => {});
+@@ -18,6 +19,8 @@ export default function RootLayout() {
+   const router = useRouter();
+   const { setUser, setReady } = useAuth();
+ 
++  useEffect(() => { initAds(); }, []); // fire-and-forget: never blocks startup
++
+   useEffect(() => {
+     // A 401 from any request means the session expired → sign out and return to login.
+     setUnauthorizedHandler(async () => {
+diff --git a/package.json b/package.json
+index ec87ea7..36000a7 100644
+--- a/package.json
++++ b/package.json
+@@ -30,6 +30,7 @@
+     "react": "19.3.0",
+     "react-dom": "19.3.0",
+     "react-native": "0.88.1",
++    "react-native-google-mobile-ads": "^17.6.0",
+     "react-native-safe-area-context": "~5.11.1",
+     "react-native-screens": "~4.30.1",
+     "react-native-webview": "14.0.1",
+diff --git a/src/ads/AdBanner.tsx b/src/ads/AdBanner.tsx
+new file mode 100644
+index 0000000..9fc8652
+--- /dev/null
++++ b/src/ads/AdBanner.tsx
+@@ -0,0 +1,38 @@
++import { useEffect, useState } from 'react';
++import { Keyboard, View } from 'react-native';
++import { useSafeAreaInsets } from 'react-native-safe-area-context';
++import { getAdsModule } from './index';
++import { useAds } from './config';
++
++/**
++ * Anchored adaptive banner pinned to the bottom of a role's screens.
++ * Renders nothing when ads are off, not ready, blocked by consent, in Expo Go,
++ * or while the keyboard is open (so it never covers form inputs).
++ * In dev builds it always uses Google's TEST unit so you never click your own live ads.
++ */
++export function AdBanner() {
++  const { config, ready } = useAds();
++  const insets = useSafeAreaInsets();
++  const [kb, setKb] = useState(false);
++  const [failed, setFailed] = useState(false);
++
++  useEffect(() => {
++    const a = Keyboard.addListener('keyboardDidShow', () => setKb(true));
++    const b = Keyboard.addListener('keyboardDidHide', () => setKb(false));
++    return () => { a.remove(); b.remove(); };
++  }, []);
++
++  const ads = getAdsModule();
++  if (!ads || !config.enabled || !ready || failed || kb) return <View style={{ height: insets.bottom }} />;
++  const { BannerAd, BannerAdSize, TestIds } = ads;
++  return (
++    <View style={{ alignItems: 'center', backgroundColor: '#FAFAFA', paddingBottom: insets.bottom }}>
++      <BannerAd
++        unitId={__DEV__ ? TestIds.ADAPTIVE_BANNER : config.bannerUnitId}
++        size={BannerAdSize.ANCHORED_ADAPTIVE_BANNER}
++        requestOptions={{ requestNonPersonalizedAdsOnly: false }}
++        onAdFailedToLoad={() => setFailed(true)}
++      />
++    </View>
++  );
++}
+diff --git a/src/ads/config.ts b/src/ads/config.ts
+new file mode 100644
+index 0000000..e115c1a
+--- /dev/null
++++ b/src/ads/config.ts
+@@ -0,0 +1,47 @@
++import AsyncStorage from '@react-native-async-storage/async-storage';
++import { Platform } from 'react-native';
++import { create } from 'zustand';
++import { API_URL } from '../config';
++import { APP_VERSION } from '../lib/appInfo';
++
++const CACHE_KEY = 'rgs_ads_config_v1';
++
++export interface AdsConfig { enabled: boolean; bannerUnitId: string }
++const OFF: AdsConfig = { enabled: false, bannerUnitId: '' };
++
++/** `ready` flips to true only after consent is handled and the Mobile Ads SDK is initialised. */
++export const useAds = create<{ config: AdsConfig; ready: boolean; setConfig: (c: AdsConfig) => void; setReady: (r: boolean) => void }>((set) => ({
++  config: OFF, ready: false,
++  setConfig: (config) => set({ config }),
++  setReady: (ready) => set({ ready }),
++}));
++
++const platform = Platform.OS === 'ios' ? 'ios' : 'android';
++
++function parse(raw: any): AdsConfig {
++  const id = raw?.ads?.banner?.[platform];
++  return { enabled: !!raw?.ads?.enabled && typeof id === 'string' && id.length > 0, bannerUnitId: id || '' };
++}
++
++/** Remote config from the backend, cached so ads still work if the (sleepy) server is slow. */
++export async function loadAdsConfig(): Promise<AdsConfig> {
++  try {
++    const ctrl = new AbortController();
++    const timer = setTimeout(() => ctrl.abort(), 8000);
++    const res = await fetch(`${API_URL}/app-config`, {
++      signal: ctrl.signal,
++      headers: { Accept: 'application/json', 'X-App-Version': APP_VERSION, 'X-App-Platform': platform },
++    });
++    clearTimeout(timer);
++    if (res.ok) {
++      const raw = await res.json();
++      AsyncStorage.setItem(CACHE_KEY, JSON.stringify(raw)).catch(() => {});
++      return parse(raw);
++    }
++  } catch { /* fall through to cache */ }
++  try {
++    const cached = await AsyncStorage.getItem(CACHE_KEY);
++    if (cached) return parse(JSON.parse(cached));
++  } catch { /* ignore */ }
++  return OFF;
++}
+diff --git a/src/ads/index.ts b/src/ads/index.ts
+new file mode 100644
+index 0000000..9365976
+--- /dev/null
++++ b/src/ads/index.ts
+@@ -0,0 +1,38 @@
++import Constants from 'expo-constants';
++import { Platform } from 'react-native';
++import { loadAdsConfig, useAds } from './config';
++
++/**
++ * The AdMob SDK is native code: it does not exist in Expo Go or on web, so it is
++ * required lazily and only in a real (development/production) build.
++ */
++export function getAdsModule(): typeof import('react-native-google-mobile-ads') | null {
++  if (Platform.OS === 'web' || Constants.appOwnership === 'expo') return null;
++  try { return require('react-native-google-mobile-ads'); } catch { return null; }
++}
++
++let started = false;
++
++/** Call once at app start. Fetches remote config → asks for consent (GDPR/UMP) → initialises the SDK. */
++export async function initAds(): Promise<void> {
++  if (started) return;
++  started = true;
++  try {
++    const ads = getAdsModule();
++    if (!ads) return;
++    const config = await loadAdsConfig();
++    useAds.getState().setConfig(config);
++    if (!config.enabled) return;
++
++    // Consent form only appears where required (EEA/UK/etc.); elsewhere this resolves immediately.
++    try { await ads.AdsConsent.gatherConsent(); } catch { /* keep going; getConsentInfo decides */ }
++    const info = await ads.AdsConsent.getConsentInfo().catch(() => null);
++    if (info && !info.canRequestAds) return;
++
++    await ads.default().setRequestConfiguration({ maxAdContentRating: ads.MaxAdContentRating.G });
++    await ads.default().initialize();
++    useAds.getState().setReady(true);
++  } catch (e) {
++    if (__DEV__) console.warn('[ads] init failed', e);
++  }
++}
+diff --git a/src/features/RoleLayout.tsx b/src/features/RoleLayout.tsx
+index 4e7ddee..fefeddd 100644
+--- a/src/features/RoleLayout.tsx
++++ b/src/features/RoleLayout.tsx
+@@ -1,10 +1,12 @@
+ 
++import { View } from 'react-native';
+ import { Redirect, Stack, Tabs } from 'expo-router';
+ import { Feather } from '@expo/vector-icons';
+ import { useAuth } from '../store/auth';
+ import { UserRole } from '../lib/types';
+ import { roleColor, colors } from '../theme';
+ import { BrandedLoading } from '../ui/BrandedLoading';
++import { AdBanner } from '../ads/AdBanner';
+ 
+ /** Guards a role's route group (port of web ProtectedRoute) and sets the role-coloured header. */
+ export function RoleStack({ role, titles }: { role: UserRole; titles: Record<string, string> }) {
+@@ -13,10 +15,16 @@ export function RoleStack({ role, titles }: { role: UserRole; titles: Record<str
+   if (!user) return <Redirect href="/auth/login" />;
+   if (user.role !== role) return <Redirect href={`/${user.role}/dashboard` as any} />;
+   return (
+-    <Stack screenOptions={{ headerStyle: { backgroundColor: roleColor[role] }, headerTintColor: '#fff', headerTitleStyle: { fontWeight: '700' } }}>
+-      <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+-      {Object.entries(titles).map(([name, title]) => <Stack.Screen key={name} name={name} options={{ title }} />)}
+-    </Stack>
++    <View style={{ flex: 1 }}>
++      <View style={{ flex: 1 }}>
++        <Stack screenOptions={{ headerStyle: { backgroundColor: roleColor[role] }, headerTintColor: '#fff', headerTitleStyle: { fontWeight: '700' } }}>
++          <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
++          {Object.entries(titles).map(([name, title]) => <Stack.Screen key={name} name={name} options={{ title }} />)}
++        </Stack>
++      </View>
++      {/* Bottom banner (also supplies the bottom safe-area padding — see RoleTabs tabBarStyle). */}
++      <AdBanner />
++    </View>
+   );
+ }
+ 
+@@ -26,6 +34,8 @@ export function RoleTabs({ role, tabs }: { role: UserRole; tabs: TabDef[] }) {
+     <Tabs screenOptions={{
+       headerStyle: { backgroundColor: roleColor[role] }, headerTintColor: '#fff', headerTitleStyle: { fontWeight: '700' },
+       tabBarActiveTintColor: roleColor[role], tabBarInactiveTintColor: colors.muted, tabBarLabelStyle: { fontSize: 11, fontWeight: '600' },
++      // Fixed height, no inset padding: the <AdBanner/> container below the tabs adds the bottom safe-area inset once.
++      tabBarStyle: { height: 56, paddingBottom: 6, paddingTop: 4 },
+     }}>
+       {tabs.map((t) => (
+         <Tabs.Screen key={t.name} name={t.name} options={{ title: t.title, tabBarIcon: ({ color, size }) => <Feather name={t.icon} size={size - 2} color={color as string} /> }} />
+diff --git a/src/lib/api.ts b/src/lib/api.ts
+index aa1321f..d520e85 100644
+--- a/src/lib/api.ts
++++ b/src/lib/api.ts
+@@ -5,6 +5,7 @@
+  */
+ import * as SecureStore from 'expo-secure-store';
+ import { API_URL } from '../config';
++import { APP_PLATFORM, APP_VERSION } from './appInfo';
+ 
+ const TOKEN_KEY = 'rgs_auth_token';
+ let memToken: string | null = null;
+@@ -40,7 +41,7 @@ let onUnauthorized: (() => void) | null = null;
+ export const setUnauthorizedHandler = (fn: () => void) => { onUnauthorized = fn; };
+ 
+ async function request<T>(method: Method, path: string, body?: unknown, opts: Opts = {}): Promise<T> {
+-  const headers: Record<string, string> = { 'Content-Type': 'application/json', Accept: 'application/json' };
++  const headers: Record<string, string> = { 'Content-Type': 'application/json', Accept: 'application/json', 'X-App-Version': APP_VERSION, 'X-App-Platform': APP_PLATFORM };
+   if (!opts.skipAuth && memToken) headers.Authorization = `Bearer ${memToken}`;
+ 
+   const url = `${API_URL}${path}`;
+diff --git a/src/lib/appInfo.ts b/src/lib/appInfo.ts
+new file mode 100644
+index 0000000..6056406
+--- /dev/null
++++ b/src/lib/appInfo.ts
+@@ -0,0 +1,5 @@
++import Constants from 'expo-constants';
++import { Platform } from 'react-native';
++
++export const APP_VERSION: string = Constants.expoConfig?.version || '0.0.0';
++export const APP_PLATFORM = Platform.OS === 'ios' ? 'ios' : 'android';

@@ -7,6 +7,7 @@ import { ToastHost } from '../src/ui/toast';
 import { useAuth } from '../src/store/auth';
 import { authService } from '../src/services/auth';
 import { loadToken, setUnauthorizedHandler } from '../src/lib/api';
+import { initAds } from '../src/ads';
 
 // Keep the native splash visible until <BrandedLoading/> has rendered (it hides the splash itself).
 SplashScreen.preventAutoHideAsync().catch(() => {});
@@ -17,6 +18,8 @@ const MIN_LOADING_MS = 1200;
 export default function RootLayout() {
   const router = useRouter();
   const { setUser, setReady } = useAuth();
+
+  useEffect(() => { initAds(); }, []); // fire-and-forget: never blocks startup
 
   useEffect(() => {
     // A 401 from any request means the session expired → sign out and return to login.

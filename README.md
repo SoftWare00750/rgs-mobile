@@ -26,6 +26,16 @@ On a physical device use your computer's LAN IP, not `localhost`.
 
 Build installable apps: `npm i -g eas-cli && eas build -p android` (or `-p ios`).
 
+## Ads (Google AdMob)
+
+AdSense does not serve inside native apps — **AdMob** is Google's product for that, and it pays out through the same Google account.
+Banner ads show at the bottom of every logged-in screen (not on login/signup/payment).
+
+- Ad unit IDs and the on/off switch come from the backend (`GET /api/app-config`), so you can change or pause ads without a new build.
+- The app ships with Google's **test** app IDs in `app.json`. Before releasing, replace `androidAppId` / `iosAppId` in the `react-native-google-mobile-ads` plugin entry with your real AdMob **app** IDs, and set the backend `ADMOB_BANNER_*` **unit** IDs.
+- The AdMob SDK is native code: **Expo Go no longer works**. Use `npx expo run:android` / `eas build --profile development`. In dev builds only Google test ads are shown.
+- A consent form (Google UMP) is shown automatically where law requires it.
+
 ## What was ported
 
 | Web (Next.js)                         | Mobile                                                         |

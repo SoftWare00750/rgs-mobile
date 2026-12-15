@@ -5,6 +5,7 @@
  */
 import * as SecureStore from 'expo-secure-store';
 import { API_URL } from '../config';
+import { APP_PLATFORM, APP_VERSION } from './appInfo';
 
 const TOKEN_KEY = 'rgs_auth_token';
 let memToken: string | null = null;
@@ -40,7 +41,7 @@ let onUnauthorized: (() => void) | null = null;
 export const setUnauthorizedHandler = (fn: () => void) => { onUnauthorized = fn; };
 
 async function request<T>(method: Method, path: string, body?: unknown, opts: Opts = {}): Promise<T> {
-  const headers: Record<string, string> = { 'Content-Type': 'application/json', Accept: 'application/json' };
+  const headers: Record<string, string> = { 'Content-Type': 'application/json', Accept: 'application/json', 'X-App-Version': APP_VERSION, 'X-App-Platform': APP_PLATFORM };
   if (!opts.skipAuth && memToken) headers.Authorization = `Bearer ${memToken}`;
 
   const url = `${API_URL}${path}`;

@@ -2,7 +2,7 @@
   "expo": {
     "name": "RGS",
     "slug": "rgs-mobile",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "scheme": "rgs",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
@@ -12,7 +12,8 @@
       "bundleIdentifier": "com.rgs.mobile",
       "infoPlist": {
         "NSPhotoLibraryUsageDescription": "Used to attach student photos, school logos and signatures.",
-        "ITSAppUsesNonExemptEncryption": false
+        "ITSAppUsesNonExemptEncryption": false,
+        "NSUserTrackingUsageDescription": "This identifier will be used to deliver more relevant ads to you."
       }
     },
     "android": {
@@ -45,6 +46,14 @@
           "photosPermission": "Allow RGS to access your photos for logos, signatures and student photos.",
           "cameraPermission": "Allow RGS to use the camera to take student photos.",
           "microphonePermission": false
+        }
+      ],
+      [
+        "react-native-google-mobile-ads",
+        {
+          "androidAppId": "ca-app-pub-6546274917472187~4176118849",
+          "iosAppId": "ca-app-pub-3940256099942544~1458002511",
+          "userTrackingPermission": "This identifier will be used to deliver more relevant ads to you."
         }
       ]
     ],
