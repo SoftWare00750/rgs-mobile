@@ -19,7 +19,7 @@ export default function RootLayout() {
   const router = useRouter();
   const { setUser, setReady } = useAuth();
 
-  useEffect(() => { initAds(); }, []); // fire-and-forget: never blocks startup
+  //useEffect(() => { initAds(); }, []); // fire-and-forget: never blocks startup
 
   useEffect(() => {
     // A 401 from any request means the session expired → sign out and return to login.

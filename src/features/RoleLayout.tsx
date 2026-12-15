@@ -23,7 +23,7 @@ export function RoleStack({ role, titles }: { role: UserRole; titles: Record<str
         </Stack>
       </View>
       {/* Bottom banner (also supplies the bottom safe-area padding — see RoleTabs tabBarStyle). */}
-      <AdBanner />
+      {/* <AdBanner /> */}
     </View>
   );
 }

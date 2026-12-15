@@ -49,12 +49,7 @@
         }
       ],
       [
-        "react-native-google-mobile-ads",
-        {
-          "androidAppId": "ca-app-pub-6546274917472187~4176118849",
-          "iosAppId": "ca-app-pub-3940256099942544~1458002511",
-          "userTrackingPermission": "This identifier will be used to deliver more relevant ads to you."
-        }
+        
       ]
     ],
     "extra": {
