@@ -1,3 +1,4 @@
+
 {
   "expo": {
     "name": "RGS",
@@ -47,9 +48,6 @@
           "cameraPermission": "Allow RGS to use the camera to take student photos.",
           "microphonePermission": false
         }
-      ],
-      [
-        
       ]
     ],
     "extra": {
