@@ -1,0 +1,53 @@
+diff --git a/app.json b/app.json
+index 17d7c40..829b2c9 100644
+--- a/app.json
++++ b/app.json
+@@ -47,14 +47,6 @@
+           "cameraPermission": "Allow RGS to use the camera to take student photos.",
+           "microphonePermission": false
+         }
+-      ],
+-      [
+-        "react-native-google-mobile-ads",
+-        {
+-          "androidAppId": "ca-app-pub-6546274917472187~4176118849",
+-          "iosAppId": "ca-app-pub-3940256099942544~1458002511",
+-          "userTrackingPermission": "This identifier will be used to deliver more relevant ads to you."
+-        }
+       ]
+     ],
+     "extra": {
+diff --git a/package.json b/package.json
+index 36000a7..ec87ea7 100644
+--- a/package.json
++++ b/package.json
+@@ -30,7 +30,6 @@
+     "react": "19.3.0",
+     "react-dom": "19.3.0",
+     "react-native": "0.88.1",
+-    "react-native-google-mobile-ads": "^17.6.0",
+     "react-native-safe-area-context": "~5.11.1",
+     "react-native-screens": "~4.30.1",
+     "react-native-webview": "14.0.1",
+diff --git a/src/ads/index.ts b/src/ads/index.ts
+index 9365976..029ad71 100644
+--- a/src/ads/index.ts
++++ b/src/ads/index.ts
+@@ -1,14 +1,12 @@
+-import Constants from 'expo-constants';
+-import { Platform } from 'react-native';
+ import { loadAdsConfig, useAds } from './config';
+ 
+ /**
+  * The AdMob SDK is native code: it does not exist in Expo Go or on web, so it is
+  * required lazily and only in a real (development/production) build.
+  */
+-export function getAdsModule(): typeof import('react-native-google-mobile-ads') | null {
+-  if (Platform.OS === 'web' || Constants.appOwnership === 'expo') return null;
+-  try { return require('react-native-google-mobile-ads'); } catch { return null; }
++// TEMPORARILY DISABLED: the native ads package is removed from this build. Restore the require() to re-enable.
++export function getAdsModule(): any | null {
++  return null;
+ }
+ 
+ let started = false;
