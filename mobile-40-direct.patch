@@ -1,0 +1,81 @@
+diff --git a/src/features/ResultWizard.tsx b/src/features/ResultWizard.tsx
+index 47715d3..73a0dc4 100644
+--- a/src/features/ResultWizard.tsx
++++ b/src/features/ResultWizard.tsx
+@@ -31,7 +31,7 @@ const initialForm = {
+ const opts = (a: readonly string[]): Opt[] => a.map((x) => ({ label: x, value: x }));
+ 
+ /** Recompute total/grade/remark for a subject under the active result type. */
+-function rescore(s: Sub, type: ResultType): Sub {
++function rescore(s: Sub, type: ResultType, direct = false): Sub {
+   const o = { ...s };
+   if (type === 'Midterm') {
+     o.score = Math.min(20, o.midtermCA1 + o.midtermCA2);
+@@ -40,6 +40,10 @@ function rescore(s: Sub, type: ResultType): Sub {
+   } else if (type === 'Examination') {
+     o.score = Math.min(100, o.cat1Total + o.cat2Total + o.examScore);
+     const g = resultsService.calculateGrade(o.score); o.grade = g.grade; o.remark = g.remark;
++  } else if (direct) {
++    // Nursery/Primary CAT: one test out of 40 (stored in cat1Total), graded as a percentage.
++    o.score = Math.min(40, o.cat1Total);
++    const g = resultsService.calculateGrade((o.score / 40) * 100); o.grade = g.grade; o.remark = g.remark;
+   } else {
+     o.score = Math.min(20, o.notes + o.assignment + o.test);
+     const g = resultsService.calculateCATGrade(o.score); o.grade = g.grade; o.remark = g.remark;
+@@ -94,7 +98,14 @@ export function ResultWizard({ visible, onClose, students, session, user, classS
+     setAtt({ opened: r.attendance?.opened ?? 0, present: r.attendance?.present ?? 0, absent: r.attendance?.absent ?? 0 });
+     setAff({ ...buildDefaultRatings(AFFECTIVE_TRAITS), ...(r.affectiveDomain ?? {}) });
+     setPsy({ ...buildDefaultRatings(PSYCHOMOTOR_SKILLS), ...(r.psychomotorSkills ?? {}) });
+-    setSubs((r.subjects ?? []).map((x) => ({ ...emptySub(x.name), ...x } as Sub)));
++    const rs = getReportStyle(r.class, r.resultType);
++    const direct = (rs === 'nursery' || rs === 'primary') && (r.resultType === 'CAT1' || r.resultType === 'CAT2');
++    // Older Nursery/Primary CATs used Notes+Assignment+Test; carry the saved total into the single 40-mark test.
++    setSubs((r.subjects ?? []).map((x) => {
++      const s = { ...emptySub(x.name), ...x } as Sub;
++      if (direct && !s.cat1Total && s.score) s.cat1Total = Math.min(40, s.score);
++      return s;
++    }));
+     setChecklist(r.checklistDomains?.length ? r.checklistDomains : buildDefaultChecklist());
+     setRated(r.ratedDomains?.length ? r.ratedDomains : buildDefaultRatedDomains());
+     setStep('student');
+@@ -105,20 +116,21 @@ export function ResultWizard({ visible, onClose, students, session, user, classS
+     const st = students.find((x) => x.$id === id); if (!st) return;
+     setStudent(st);
+     const names = classSubjects[st.class]?.length ? classSubjects[st.class] : getSubjectsByCategory(st.class);
+-    setSubs(names.map((n) => rescore(emptySub(n), f.resultType)));
++    const stStyle = getReportStyle(st.class, f.resultType);
++    setSubs(names.map((n) => rescore(emptySub(n), f.resultType, stStyle === 'nursery' || stStyle === 'primary')));
+   };
+-  const changeType = (t: ResultType) => { setF((x) => ({ ...x, resultType: t })); setSubs((p) => p.map((s) => rescore(s, t))); };
++  const changeType = (t: ResultType) => { setF((x) => ({ ...x, resultType: t })); setSubs((p) => p.map((s) => rescore(s, t, caStyle))); };
+ 
+   const max: Record<NumField, number> = { notes: 5, assignment: 5, test: 10, cat1Total: caStyle ? 40 : 20, cat2Total: 20, examScore: 60, midtermCA1: 10, midtermCA2: 10 };
+   const setScore = (i: number, field: NumField, raw: string) => {
+     const val = Math.min(max[field], Math.max(0, parseFloat(raw) || 0));
+-    setSubs((p) => p.map((s, j) => (j === i ? rescore({ ...s, [field]: val }, f.resultType) : s)));
++    setSubs((p) => p.map((s, j) => (j === i ? rescore({ ...s, [field]: val }, f.resultType, caStyle) : s)));
+   };
+   const addSub = () => {
+     const n = newSub.trim();
+     if (!n) return toast.error('Enter a subject name');
+     if (subs.some((s) => s.name.toLowerCase() === n.toLowerCase())) return toast.error('Subject already added');
+-    setSubs([...subs, rescore(emptySub(n), f.resultType)]); setNewSub('');
++    setSubs([...subs, rescore(emptySub(n), f.resultType, caStyle)]); setNewSub('');
+   };
+ 
+   const total = subs.reduce((a, s) => a + (s.score || 0), 0);
+@@ -129,12 +141,14 @@ export function ResultWizard({ visible, onClose, students, session, user, classS
+     if (f.resultType === 'Examination')
+       return caStyle ? [{ key: 'cat1Total', label: 'C.A.', max: 40 }, { key: 'examScore', label: 'Exam', max: 60 }]
+         : [{ key: 'cat1Total', label: 'CAT 1', max: 20 }, { key: 'cat2Total', label: 'CAT 2', max: 20 }, { key: 'examScore', label: 'Exam', max: 60 }];
++    if (caStyle) return [{ key: 'cat1Total', label: 'Test', max: 40 }];
+     return [{ key: 'notes', label: 'Notes', max: 5 }, { key: 'assignment', label: 'Assign.', max: 5 }, { key: 'test', label: 'Test', max: 10 }];
+   }, [isMid, f.resultType, caStyle]);
+ 
+   const hint = isMid ? 'Enter 1st C.A. (max 10) + 2nd C.A. (max 10). Total = 20, graded as a percentage.'
+     : f.resultType === 'Examination'
+       ? caStyle ? 'C.A. (max 40) + Exam (max 60). Total = 100.' : 'CAT 1 (max 20) + CAT 2 (max 20) + Exam (max 60). Total = 100.'
++      : caStyle ? `${f.resultType === 'CAT1' ? 'CAT 1' : 'CAT 2'}: one test score out of 40. Total = 40.`
+       : `${f.resultType === 'CAT1' ? 'CAT 1' : 'CAT 2'}: Notes (5) + Assignment (5) + Test (10). Total = 20.`;
+ 
+   const save = async () => {
