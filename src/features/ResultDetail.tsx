@@ -30,7 +30,7 @@ export function ResultDetail({ result, onClose, onPdf, pdfBusy }: { result: Resu
             {r.subjects.map((s, i) => (
               <View key={i} style={{ flexDirection: 'row', paddingVertical: 7, borderBottomWidth: i === r.subjects.length - 1 ? 0 : 0.5, borderColor: colors.border }}>
                 <Text style={{ flex: 3, fontSize: 13 }}>{s.name}</Text>
-                <Text style={{ flex: 1, textAlign: 'center', fontWeight: '600' }}>{s.score}</Text>
+                <Text style={{ flex: 1, textAlign: 'center', fontWeight: '600' }}>{s.obtainable && s.obtainable !== 100 && !mid ? `${s.score}/${s.obtainable}` : s.score}</Text>
                 <Text style={{ flex: 1, textAlign: 'center', fontWeight: '800', color: colors.green }}>{s.grade || '—'}</Text>
                 <Text style={{ flex: 2, fontSize: 12, color: colors.muted }}>{s.remark || '—'}</Text>
               </View>
