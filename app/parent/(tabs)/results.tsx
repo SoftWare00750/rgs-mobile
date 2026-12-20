@@ -51,10 +51,12 @@ export default function ParentResults() {
           <Card key={r.$id} onPress={() => setView(r)}>
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
               <View style={{ flex: 1 }}><Text style={{ fontWeight: '700', fontSize: 16 }}>{r.term} Term · {r.resultType}</Text><Muted>{r.session} · {r.class}</Muted></View>
-              <Badge text={`Grade ${r.overallGrade || '—'}`} tone="green" />
+              {r.averageScore == null && !r.subjects?.length ? <Badge text="Skills checklist" tone="green" /> : <Badge text={`Grade ${r.overallGrade || '—'}`} tone="green" />}
             </View>
-            <Text style={{ marginTop: 4 }}>Average <Text style={{ fontWeight: '800' }}>{r.averageScore != null ? Number(r.averageScore).toFixed(1) : '—'}</Text>
-              {r.position ? <Text style={{ color: colors.muted }}>  ·  Position {r.position}</Text> : null}</Text>
+            {r.averageScore == null && !r.subjects?.length ? null : (
+              <Text style={{ marginTop: 4 }}>Average <Text style={{ fontWeight: '800' }}>{r.averageScore != null ? Number(r.averageScore).toFixed(1) : '—'}</Text>
+                {r.position ? <Text style={{ color: colors.muted }}>  ·  Position {r.position}</Text> : null}</Text>
+            )}
           </Card>
         ))}
       </>)}

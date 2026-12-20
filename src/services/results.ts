@@ -16,7 +16,7 @@ interface B {
 
 // Report-sheet extras ride on the backend's `extra_data` JSON blob (see project README).
 const EXTRA_KEYS = ['gender', 'dob', 'height', 'weight', 'favColor', 'classSize', 'sessionAverage',
-  'gradingScaleVariant', 'checklistDomains', 'ratedDomains'] as const;
+  'gradingScaleVariant', 'checklistDomains'] as const;
 
 function map(r: B): Result {
   const x: any = r.extra_data || {};
@@ -40,12 +40,13 @@ function map(r: B): Result {
 
 export const resultsService = {
   calculateGrade(score: number) {
-    const g = GRADING_SCALE.find((g) => score >= g.min && score <= g.max);
+    // `min`-only match: fractional scores (e.g. 54.5) used to fall between bands and come out as F.
+    const g = GRADING_SCALE.find((g) => score >= g.min);
     return g ? { grade: g.grade, remark: g.remark } : { grade: 'F', remark: 'Fail' };
   },
   /** Single CAT (Notes 5 + Assignment 5 + Test 10 = 20) graded on the 0-20 band scale. */
   calculateCATGrade(score: number) {
-    const g = CAT_GRADING_SCALE.find((g) => score >= g.min && score <= g.max);
+    const g = CAT_GRADING_SCALE.find((g) => score >= g.min);
     return g ? { grade: g.grade, remark: g.remark } : { grade: 'F', remark: 'Fail' };
   },
 

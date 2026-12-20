@@ -36,6 +36,19 @@ export function ResultDetail({ result, onClose, onPdf, pdfBusy }: { result: Resu
               </View>
             ))}
           </Card>
+        ) : r.checklistDomains?.length ? (
+          // Pre-School / Kindergarten: the report is the E / S / N skills checklist, not scores.
+          r.checklistDomains.map((d) => (
+            <Card key={d.title}>
+              <CardTitle>{d.title}</CardTitle>
+              {d.items.map((it, i) => (
+                <View key={it.label} style={{ flexDirection: 'row', paddingVertical: 6, borderBottomWidth: i === d.items.length - 1 ? 0 : 0.5, borderColor: colors.border }}>
+                  <Text style={{ flex: 1, fontSize: 13 }}>{it.label}</Text>
+                  <Text style={{ width: 28, textAlign: 'center', fontWeight: '800', color: colors.green }}>{it.mark}</Text>
+                </View>
+              ))}
+            </Card>
+          ))
         ) : style === 'preschool' ? <Card><Muted>Pre-school skills checklist (E / S / N) — download the PDF for the full report.</Muted></Card> : null}
 
         {r.subjects?.length ? (

@@ -5,7 +5,7 @@
  */
 import {
   Result, Subject, GRADING_SCALE, AFFECTIVE_TRAITS, PSYCHOMOTOR_SKILLS, RATING_SCALE_NOTES, getReportStyle,
-  ChecklistDomain, CHECKLIST_MARK_KEY, buildDefaultChecklist, RatedDomain, NURSERY_RATING_KEY, buildDefaultRatedDomains,
+  ChecklistDomain, CHECKLIST_MARK_KEY, buildDefaultChecklist,
   GRADING_SCALE_VARIANTS, WAEC_GRADING_SCALE, MIDTERM_GRADING_SCALE,
 } from '../lib/types';
 import { SchoolInfo } from '../services/school';
@@ -185,27 +185,24 @@ function preschool(r: Result, ctx: PdfContext): string {
 
 // ── Nursery ─────────────────────────────────────────────────────────────────
 function nursery(r: Result, ctx: PdfContext): string {
-  const domains: RatedDomain[] = r.ratedDomains?.length ? r.ratedDomains : buildDefaultRatedDomains();
+  // Nursery sheet: scored subjects (C.A. 40 + Exam 60) and attendance only — no domain/rating sections.
   const cols: Col[] = [
-    { h: 'Subject', w: 30, get: (x) => s(x.name, 'Subject') },
-    { h: 'C.A.', w: 13, get: (x) => s(x.cat1Total ?? x.notes) },
-    { h: 'Exam', w: 13, get: (x) => s(x.examScore) },
-    { h: 'Total', w: 14, get: (x) => s(x.score) },
-    { h: 'Grade', w: 13, get: (x) => s(x.grade) },
-    { h: '1st Term', w: 17, get: (x) => s(x.prevTerm1Total) },
+    { h: 'Subject', w: 34, get: (x) => s(x.name, 'Subject') },
+    { h: 'C.A.', w: 13, ob: '40', get: (x) => s(x.cat1Total ?? x.notes) },
+    { h: 'Exam', w: 13, ob: '60', get: (x) => s(x.examScore) },
+    { h: 'Total', w: 13, ob: '100', get: (x) => s(x.score) },
+    { h: 'Grade', w: 11, get: (x) => s(x.grade) },
+    { h: '1st Term', w: 16, get: (x) => s(x.prevTerm1Total) },
   ];
-  const dom = (d: RatedDomain) => `<table class="avoid" style="margin-bottom:6px"><tr><th class="l" style="background:#1f2a7a;color:#fff;font-size:8px">${esc(d.title.toUpperCase())}</th>${[4, 3, 2, 1].map((n) => `<th style="background:#1f2a7a;color:#fff;width:16px">${n}</th>`).join('')}</tr>${d.items.map((it, i) =>
-    `<tr class="${i % 2 ? 'b' : 'a'}"><td style="font-size:7px">${esc(it.label)}</td>${[4, 3, 2, 1].map((n) => `<td class="tick">${it.rating === n ? '✓' : ''}</td>`).join('')}</tr>`).join('')}</table>`;
   const sub = r.subjects ?? [];
   return `${header(r, ctx, `${s(r.term).toUpperCase()} TERM PUPIL'S PERFORMANCE REPORT`)}
-  ${infoBar([[['Session:', s(r.session)], ['Age:', s(r.age)]]])}
-  <div class="row"><div class="col" style="flex:1.2">${subjectTable(cols, sub)}</div><div class="col">${domains.map(dom).join('')}</div></div>
+  <div class="row"><div class="col" style="flex:2.6">${infoBar([[['Session:', s(r.session)], ['Age:', s(r.age)]]])}</div><div class="col">${attendanceBox(r)}</div></div>
+  ${subjectTable(cols, sub)}
   <div class="row" style="margin-top:6px"><div class="col">${summaryBox('Performance Summary', [
     ['Total Obtained', s(r.totalScore, '0')], ['Total Obtainable', String(sub.length * 100)],
     ['Percentage', r.averageScore != null ? r.averageScore.toFixed(0) + '%' : '—'], ['Grade', s(r.overallGrade)],
     ['Remark', s(GRADING_SCALE.find((g) => g.grade === r.overallGrade)?.remark)]])}</div>
   <div class="col">${scaleBox(GRADING_SCALE, 'Grade Scale')}</div></div>
-  <div class="bar">Domain Rating Key</div><div class="a" style="border:1px solid #e3c2c7;padding:3px;font-size:8px">${NURSERY_RATING_KEY.map(esc).join('&nbsp;&nbsp;&nbsp;&nbsp;')}</div>
   ${comment("Class Teacher's Remark", s(r.teacherComment, ''))}${comment("Head Teacher's Remark", s(r.principalComment, ''))}
   ${sigRow("Class Teacher's Signature", ctx.teacher, "Head Teacher's Signature", ctx.principal, ctx.school?.name)}${footer(r, ctx)}`;
 }

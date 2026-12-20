@@ -8,12 +8,12 @@ import { useEffect, useMemo, useState } from 'react';
 import { Text, View } from 'react-native';
 import { Button, Card, CardTitle, Field, Input, KV, Muted, NumInput, Opt, Segmented, Select, Sheet, toast, Icon } from '../ui';
 import { colors } from '../theme';
-import { RatingTable, ChecklistEditor, RatedDomainEditor } from './RatingEditors';
+import { RatingTable, ChecklistEditor } from './RatingEditors';
 import { resultsService } from '../services/results';
 import {
   Student, Result, Term, ResultType, Session, User, AFFECTIVE_TRAITS, PSYCHOMOTOR_SKILLS, HOUSE_OPTIONS, CLUB_OPTIONS,
   buildDefaultRatings, getSubjectsByCategory, getReportStyle, ReportStyle, ChecklistDomain, buildDefaultChecklist,
-  RatedDomain, buildDefaultRatedDomains, GradingScaleVariant, MIDTERM_GRADING_SCALE, calculateGradeWithScale,
+  GradingScaleVariant, MIDTERM_GRADING_SCALE, calculateGradeWithScale,
 } from '../lib/types';
 
 interface Sub {
@@ -64,7 +64,6 @@ export function ResultWizard({ visible, onClose, students, session, user, classS
   const [psy, setPsy] = useState<Record<string, number>>(buildDefaultRatings(PSYCHOMOTOR_SKILLS));
   const [subs, setSubs] = useState<Sub[]>([]);
   const [checklist, setChecklist] = useState<ChecklistDomain[]>(buildDefaultChecklist());
-  const [rated, setRated] = useState<RatedDomain[]>(buildDefaultRatedDomains());
   const [newSub, setNewSub] = useState('');
   // Header fields that can be corrected when editing an existing result.
   const [hd, setHd] = useState({ studentName: '', admissionNumber: '', class: '' });
@@ -77,7 +76,7 @@ export function ResultWizard({ visible, onClose, students, session, user, classS
   const reset = () => {
     setStep('student'); setStudent(null); setF(initialForm); setAtt({ opened: 140, present: 0, absent: 0 });
     setAff(buildDefaultRatings(AFFECTIVE_TRAITS)); setPsy(buildDefaultRatings(PSYCHOMOTOR_SKILLS));
-    setSubs([]); setChecklist(buildDefaultChecklist()); setRated(buildDefaultRatedDomains()); setNewSub('');
+    setSubs([]); setChecklist(buildDefaultChecklist()); setNewSub('');
     setHd({ studentName: '', admissionNumber: '', class: '' });
   };
   useEffect(() => { if (!visible) reset(); }, [visible]);
@@ -107,7 +106,6 @@ export function ResultWizard({ visible, onClose, students, session, user, classS
       return s;
     }));
     setChecklist(r.checklistDomains?.length ? r.checklistDomains : buildDefaultChecklist());
-    setRated(r.ratedDomains?.length ? r.ratedDomains : buildDefaultRatedDomains());
     setStep('student');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible, editing]);
@@ -175,7 +173,6 @@ export function ResultWizard({ visible, onClose, students, session, user, classS
           favColor: f.favColor, classSize: f.classSize,
           gradingScaleVariant: style === 'standard' ? f.gradingScaleVariant : undefined,
           checklistDomains: checklistOnly ? checklist : undefined,
-          ratedDomains: style === 'nursery' && !isMid ? rated : undefined,
         });
         toast.success('Result updated');
         onSaved(); onClose();
@@ -197,7 +194,6 @@ export function ResultWizard({ visible, onClose, students, session, user, classS
         favColor: f.favColor, classSize: f.classSize,
         gradingScaleVariant: style === 'standard' ? f.gradingScaleVariant : undefined,
         checklistDomains: checklistOnly ? checklist : undefined,
-        ratedDomains: style === 'nursery' && !isMid ? rated : undefined,
       });
       if (saved.storageSource === 'sheets_fallback') toast.warning('Result saved to backup storage — the main database is full. It will still show up everywhere as normal.');
       else toast.success('Result saved as draft');
@@ -207,7 +203,7 @@ export function ResultWizard({ visible, onClose, students, session, user, classS
   };
 
   const nextBtn = (to: string, label: string) => <Button title={label} onPress={() => setStep(to)} full />;
-  const steps: Opt[] = [{ label: '1 Student', value: 'student' }, { label: '2 Scores', value: 'scores' }, { label: '3 Report', value: 'report' }, { label: '4 Notes', value: 'comments' }];
+  const steps: Opt[] = [{ label: '1 Student', value: 'student' }, { label: '2 Scores', value: 'scores' }, { label: style === 'nursery' ? '3 Attendance' : '3 Report', value: 'report' }, { label: '4 Notes', value: 'comments' }];
 
   return (
     <Sheet visible={visible} onClose={onClose} full title={editing ? 'Edit Result' : 'Create New Result'} subtitle={`Session: ${editing?.session ?? session?.year ?? '—'}`}>
@@ -293,7 +289,7 @@ export function ResultWizard({ visible, onClose, students, session, user, classS
           <Card style={{ backgroundColor: colors.greenSoft, borderColor: '#bbf7d0' }}>
             <KV k="Total cumulative" v={total} bold /><KV k="Average" v={`${avg.toFixed(1)}${isMid ? '' : '%'}`} bold /><KV k="Subjects" v={subs.length} bold />
           </Card>
-          {nextBtn('report', 'Next: Report Details →')}
+          {nextBtn('report', style === 'nursery' ? 'Next: Attendance →' : 'Next: Report Details →')}
         </View>
       ))}
 
@@ -306,7 +302,8 @@ export function ResultWizard({ visible, onClose, students, session, user, classS
             ))}
           </View>
           {att.opened > 0 && <Muted style={{ fontSize: 12 }}>Attendance rate: {((att.present / att.opened) * 100).toFixed(1)}%</Muted>}
-          {style === 'nursery' && !isMid ? <RatedDomainEditor domains={rated} onChange={setRated} />
+          {/* Nursery reports carry attendance only — no domain/rating sections. */}
+          {style === 'nursery' ? null
             : checklistOnly ? <Muted>Pre-school reports don't use Affective/Psychomotor ratings.</Muted>
             : (<>
               <RatingTable title="Affective Domain" labels={AFFECTIVE_TRAITS} values={aff} onChange={(l, v) => setAff((a) => ({ ...a, [l]: v }))} />
