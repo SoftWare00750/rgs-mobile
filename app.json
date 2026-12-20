@@ -49,17 +49,18 @@
         }
       ]
     ],
-    "extra": {
-      "apiUrl": "https://backend-resultgen.onrender.com/api",
-      "router": {
-        "origin": false
-      },
-      "eas": {
-        "projectId": "ff163dde-e262-484b-b9bf-d398866f8abd"
-      }
-    },
     "web": {
       "favicon": "./assets/favicon.png"
+    },
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "c78ba5f1-7687-4aeb-9551-eca0c7b73e05"
+      }
     }
   }
 }
