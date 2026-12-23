@@ -1,7 +1,7 @@
 import { Pressable, Text, View } from 'react-native';
 import { colors } from '../theme';
 import { Muted } from '../ui';
-import { ChecklistDomain, ChecklistMark, CHECKLIST_MARK_KEY, NURSERY_RATING_KEY, RatedDomain } from '../lib/types';
+import { ChecklistDomain, ChecklistMark, CHECKLIST_MARKS, CHECKLIST_MARK_KEY } from '../lib/types';
 
 const Pill = ({ label, on, onPress, w = 34 }: { label: string; on: boolean; onPress: () => void; w?: number }) => (
   <Pressable onPress={onPress} hitSlop={4}
@@ -44,7 +44,7 @@ export function RatingTable({ title, labels, values, onChange }: {
   );
 }
 
-/** Preschool E / S / N checklist, grouped by domain. */
+/** Pre-School / Kindergarten checklist: every skill is scored 1-5, grouped by domain. */
 export function ChecklistEditor({ domains, onChange }: { domains: ChecklistDomain[]; onChange: (d: ChecklistDomain[]) => void }) {
   const set = (di: number, ii: number, mark: ChecklistMark) =>
     onChange(domains.map((d, i) => (i !== di ? d : { ...d, items: d.items.map((it, j) => (j === ii ? { ...it, mark } : it)) })));
@@ -55,33 +55,12 @@ export function ChecklistEditor({ domains, onChange }: { domains: ChecklistDomai
           <Head t={d.title} />
           {d.items.map((it, ii) => (
             <ItemRow key={it.label} label={it.label} last={ii === d.items.length - 1}>
-              {(['E', 'S', 'N'] as ChecklistMark[]).map((m) => <Pill key={m} label={m} on={it.mark === m} onPress={() => set(di, ii, m)} />)}
+              {CHECKLIST_MARKS.map((m) => <Pill key={m} w={30} label={String(m)} on={it.mark === m} onPress={() => set(di, ii, m)} />)}
             </ItemRow>
           ))}
         </Box>
       ))}
       <Muted style={{ fontSize: 12 }}>{Object.entries(CHECKLIST_MARK_KEY).map(([k, v]) => `${k} = ${v}`).join('   ·   ')}</Muted>
-    </View>
-  );
-}
-
-/** Nursery 4-3-2-1 rated domains. */
-export function RatedDomainEditor({ domains, onChange }: { domains: RatedDomain[]; onChange: (d: RatedDomain[]) => void }) {
-  const set = (di: number, ii: number, rating: number) =>
-    onChange(domains.map((d, i) => (i !== di ? d : { ...d, items: d.items.map((it, j) => (j === ii ? { ...it, rating } : it)) })));
-  return (
-    <View style={{ gap: 12 }}>
-      {domains.map((d, di) => (
-        <Box key={d.title}>
-          <Head t={d.title} />
-          {d.items.map((it, ii) => (
-            <ItemRow key={it.label} label={it.label} last={ii === d.items.length - 1}>
-              {[4, 3, 2, 1].map((n) => <Pill key={n} label={String(n)} on={it.rating === n} onPress={() => set(di, ii, n)} />)}
-            </ItemRow>
-          ))}
-        </Box>
-      ))}
-      <Muted style={{ fontSize: 12 }}>{NURSERY_RATING_KEY.join('   ·   ')}</Muted>
     </View>
   );
 }

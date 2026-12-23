@@ -5,7 +5,7 @@
  */
 import {
   Result, Subject, GRADING_SCALE, AFFECTIVE_TRAITS, PSYCHOMOTOR_SKILLS, RATING_SCALE_NOTES, getReportStyle,
-  ChecklistDomain, CHECKLIST_MARK_KEY, buildDefaultChecklist, RatedDomain, NURSERY_RATING_KEY, buildDefaultRatedDomains,
+  ChecklistDomain, CHECKLIST_MARK_KEY, CHECKLIST_MARKS, buildDefaultChecklist, normalizeChecklist,
   GRADING_SCALE_VARIANTS, WAEC_GRADING_SCALE, MIDTERM_GRADING_SCALE,
 } from '../lib/types';
 import { SchoolInfo } from '../services/school';
@@ -165,11 +165,11 @@ const sessionAvg = (r: Result) =>
 
 // ── Preschool ───────────────────────────────────────────────────────────────
 function preschool(r: Result, ctx: PdfContext): string {
-  const domains: ChecklistDomain[] = r.checklistDomains?.length ? r.checklistDomains : buildDefaultChecklist();
+  const domains: ChecklistDomain[] = r.checklistDomains?.length ? normalizeChecklist(r.checklistDomains) : buildDefaultChecklist();
   const personal: [string, string][] = [['Name:', s(r.studentName)], ['Gender:', s(r.gender)], ['Admsn No:', s(r.admissionNumber)], ['D.O.B:', s(r.dob)], ['Age:', s(r.age)], ['Weight:', s(r.weight)], ['Height:', s(r.height)]];
   const cls: [string, string][] = [['Class:', s(r.class)], ['Session:', s(r.session)], ['Class Size:', s(r.classSize)]];
-  const dom = (d: ChecklistDomain) => `<table class="avoid" style="margin-bottom:6px"><tr><th class="l pink">${esc(d.title.toUpperCase())}</th>${['E', 'S', 'N'].map((m) => `<th class="pink" style="width:18px">${m}</th>`).join('')}</tr>${d.items.map((it, i) =>
-    `<tr class="${i % 2 ? 'b' : 'a'}"><td style="font-size:7px">${esc(it.label)}</td>${['E', 'S', 'N'].map((m) => `<td class="tick">${it.mark === m ? '✓' : ''}</td>`).join('')}</tr>`).join('')}</table>`;
+  const dom = (d: ChecklistDomain) => `<table class="avoid" style="margin-bottom:6px"><tr><th class="l pink">${esc(d.title.toUpperCase())}</th>${CHECKLIST_MARKS.map((m) => `<th class="pink" style="width:14px">${m}</th>`).join('')}</tr>${d.items.map((it, i) =>
+    `<tr class="${i % 2 ? 'b' : 'a'}"><td style="font-size:7px">${esc(it.label)}</td>${CHECKLIST_MARKS.map((m) => `<td class="tick">${it.mark === m ? '✓' : ''}</td>`).join('')}</tr>`).join('')}</table>`;
   const left = domains.filter((_, i) => i % 2 === 0).map(dom).join('');
   const right = domains.filter((_, i) => i % 2 === 1).map(dom).join('');
   return `${header(r, ctx, `${s(r.term).toUpperCase()} TERM PUPIL'S PERFORMANCE REPORT`)}
@@ -178,36 +178,28 @@ function preschool(r: Result, ctx: PdfContext): string {
     <div class="col"><table><tr><th class="pink" colspan="2" style="background:#dce7f5">CLASS DATA</th></tr>${cls.map(([k, v], i) => `<tr class="${i % 2 ? 'b' : 'a'}"><td><b>${k}</b></td><td>${esc(v)}</td></tr>`).join('')}</table><div style="height:4px"></div>${attendanceBox(r)}</div>
   </div>
   <div class="row" style="margin-top:6px"><div class="col">${left}</div><div class="col">${right}</div></div>
-  <div class="bar">Grading Key</div><div class="a" style="border:1px solid #e3c2c7;padding:3px;font-size:8px">${Object.entries(CHECKLIST_MARK_KEY).map(([k, v]) => `${k} = ${v}`).join('&nbsp;&nbsp;&nbsp;&nbsp;')}</div>
+  <div class="bar">Grading Key</div><div class="a" style="border:1px solid #e3c2c7;padding:3px;font-size:8px">${[...CHECKLIST_MARKS].reverse().map((k) => `${k} = ${CHECKLIST_MARK_KEY[k]}`).join('&nbsp;&nbsp;&nbsp;&nbsp;')}</div>
   ${comment("Class Teacher's Remark", s(r.teacherComment, ''))}${comment("Head Teacher's Remark", s(r.principalComment, ''))}
   ${sigRow("Class Teacher's Signature", ctx.teacher, "Head Teacher's Signature", ctx.principal, ctx.school?.name)}${footer(r, ctx)}`;
 }
 
 // ── Nursery ─────────────────────────────────────────────────────────────────
-// A SCORED sheet (Notes + Assignment + CAT + Exam per subject) with 4-3-2-1
-// development ratings underneath. Deliberately not the Pre-School layout, which
-// has no scores and is built around the E / S / N checklist.
+// A SCORED sheet: C.A. (40) + Exam (60) per subject, attendance only — there are no
+// rating / development sections. Deliberately not the Pre-School layout (no scores).
 function nursery(r: Result, ctx: PdfContext): string {
-  const domains: RatedDomain[] = r.ratedDomains?.length ? r.ratedDomains : buildDefaultRatedDomains();
   const sub = r.subjects ?? [];
   const showPrev = r.term !== 'First';
   const caOf = (x: any) => (x.cat1Total != null ? x.cat1Total : (Number(x.notes) || 0) + (Number(x.assignment) || 0) + (Number(x.test) || 0));
   const cols: Col[] = [
-    { h: 'Subject', w: 22, get: (x) => s(x.name, 'Subject') },
-    { h: 'Notes', w: 7, ob: '10', get: (x) => s(x.notes) },
-    { h: 'Assign.', w: 7, ob: '10', get: (x) => s(x.assignment) },
-    { h: 'CAT', w: 7, ob: '20', get: (x) => s(x.test) },
-    { h: 'C.A.', w: 7, ob: '40', get: (x) => s(caOf(x)) },
-    { h: 'Exam', w: 7, ob: '60', get: (x) => s(x.examScore) },
-    { h: 'Total', w: 9, ob: '100', get: (x) => (x.obtainable && x.obtainable !== 100 ? `${s(x.score)}/${x.obtainable}` : s(x.score)) },
-    { h: 'Grade', w: 7, get: (x) => s(x.grade) },
-    { h: 'Remark', w: 13, left: true, get: (x) => s(x.remark) },
+    { h: 'Subject', w: 26, get: (x) => s(x.name, 'Subject') },
+    { h: 'C.A.', w: 9, ob: '40', get: (x) => s(caOf(x)) },
+    { h: 'Exam', w: 9, ob: '60', get: (x) => s(x.examScore) },
+    { h: 'Total', w: 10, ob: '100', get: (x) => (x.obtainable && x.obtainable !== 100 ? `${s(x.score)}/${x.obtainable}` : s(x.score)) },
+    { h: 'Grade', w: 8, get: (x) => s(x.grade) },
+    { h: 'Remark', w: 14, left: true, get: (x) => s(x.remark) },
   ];
-  if (showPrev) cols.splice(7, 0, { h: '1st Term', w: 8, get: (x) => s(x.prevTerm1Total) });
+  if (showPrev) cols.splice(4, 0, { h: '1st Term', w: 9, get: (x) => s(x.prevTerm1Total) });
   const obtainable = sub.reduce((a, x: any) => a + (x.obtainable || 100), 0);
-  const dom = (d: RatedDomain) => `<table class="avoid" style="margin-bottom:6px"><tr><th class="l" style="background:#1f2a7a;color:#fff;font-size:8px">${esc(d.title.toUpperCase())}</th>${[4, 3, 2, 1].map((n) => `<th style="background:#1f2a7a;color:#fff;width:16px">${n}</th>`).join('')}</tr>${d.items.map((it, i) =>
-    `<tr class="${i % 2 ? 'b' : 'a'}"><td style="font-size:7px">${esc(it.label)}</td>${[4, 3, 2, 1].map((n) => `<td class="tick">${it.rating === n ? '✓' : ''}</td>`).join('')}</tr>`).join('')}</table>`;
-  const half = Math.ceil(domains.length / 2);
   const posText = r.position ? `${ord(r.position)}${r.classSize ? ` of ${esc(r.classSize)}` : ''}` : 'N/A';
   return `${header(r, ctx, `${s(r.term).toUpperCase()} TERM NURSERY PROGRESS REPORT`)}
   <div class="row"><div class="col" style="flex:2.6">${infoBar([
@@ -215,14 +207,11 @@ function nursery(r: Result, ctx: PdfContext): string {
     [['D.O.B:', s(r.dob)], ['Height:', s(r.height)], ['Weight:', s(r.weight)]],
   ])}</div><div class="col">${attendanceBox(r)}</div></div>
   <div class="sec">ACADEMIC PERFORMANCE</div>${subjectTable(cols, sub)}${gradeAnalysis(sub, GRADING_SCALE)}
-  <div class="sec">DEVELOPMENT &amp; SOCIAL SKILLS</div>
-  <div class="row" style="margin-top:4px"><div class="col">${domains.slice(0, half).map(dom).join('')}</div><div class="col">${domains.slice(half).map(dom).join('')}</div></div>
   <div class="row" style="margin-top:6px"><div class="col">${summaryBox('Performance Summary', [
     ['Total Obtained', s(r.totalScore, '0')], ['Total Obtainable', String(obtainable)],
     ['% Average', r.averageScore != null ? r.averageScore.toFixed(1) + '%' : '—'], ['Grade', s(r.overallGrade)],
     ['Remark', s(GRADING_SCALE.find((g) => g.grade === r.overallGrade)?.remark)], ['Position in Class', posText]])}</div>
   <div class="col">${scaleBox(GRADING_SCALE, 'Grade Scale')}</div></div>
-  <div class="bar">Development Rating Key</div><div class="a" style="border:1px solid #e3c2c7;padding:3px;font-size:8px">${NURSERY_RATING_KEY.map(esc).join('&nbsp;&nbsp;&nbsp;&nbsp;')}</div>
   ${comment("Class Teacher's Remark", s(r.teacherComment, ''), ctx.teacher.name)}${comment("Head Teacher's Remark", s(r.principalComment, ''), ctx.principal.name)}
   ${sigRow("Class Teacher's Signature", ctx.teacher, "Head Teacher's Signature", ctx.principal, ctx.school?.name)}${footer(r, ctx)}`;
 }

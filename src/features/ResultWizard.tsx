@@ -8,12 +8,12 @@ import { useEffect, useMemo, useState } from 'react';
 import { Text, View } from 'react-native';
 import { Button, Card, CardTitle, Field, Input, KV, Muted, NumInput, Opt, Segmented, Select, Sheet, toast, Icon } from '../ui';
 import { colors } from '../theme';
-import { RatingTable, ChecklistEditor, RatedDomainEditor } from './RatingEditors';
+import { RatingTable, ChecklistEditor } from './RatingEditors';
 import { resultsService } from '../services/results';
 import {
   Student, Result, Term, ResultType, Session, User, AFFECTIVE_TRAITS, PSYCHOMOTOR_SKILLS, HOUSE_OPTIONS, CLUB_OPTIONS,
-  buildDefaultRatings, getSubjectsByCategory, getReportStyle, ReportStyle, ChecklistDomain, buildDefaultChecklist,
-  RatedDomain, buildDefaultRatedDomains, GradingScaleVariant, scoreNurserySubject, NURSERY_MAX, MIDTERM_GRADING_SCALE, calculateGradeWithScale,
+  buildDefaultRatings, getSubjectsByCategory, getReportStyle, ReportStyle, ChecklistDomain, buildDefaultChecklist, normalizeChecklist,
+  GradingScaleVariant, scoreNurserySubject, NURSERY_MAX, MIDTERM_GRADING_SCALE, calculateGradeWithScale,
 } from '../lib/types';
 
 interface Sub {
@@ -69,7 +69,6 @@ export function ResultWizard({ visible, onClose, students, session, user, classS
   const [psy, setPsy] = useState<Record<string, number>>(buildDefaultRatings(PSYCHOMOTOR_SKILLS));
   const [subs, setSubs] = useState<Sub[]>([]);
   const [checklist, setChecklist] = useState<ChecklistDomain[]>(buildDefaultChecklist());
-  const [rated, setRated] = useState<RatedDomain[]>(buildDefaultRatedDomains());
   const [newSub, setNewSub] = useState('');
   // Header fields that can be corrected when editing an existing result.
   const [hd, setHd] = useState({ studentName: '', admissionNumber: '', class: '' });
@@ -83,7 +82,7 @@ export function ResultWizard({ visible, onClose, students, session, user, classS
   const reset = () => {
     setStep('student'); setStudent(null); setF(initialForm); setAtt({ opened: 140, present: 0, absent: 0 });
     setAff(buildDefaultRatings(AFFECTIVE_TRAITS)); setPsy(buildDefaultRatings(PSYCHOMOTOR_SKILLS));
-    setSubs([]); setChecklist(buildDefaultChecklist()); setRated(buildDefaultRatedDomains()); setNewSub('');
+    setSubs([]); setChecklist(buildDefaultChecklist()); setNewSub('');
     setHd({ studentName: '', admissionNumber: '', class: '' });
   };
   useEffect(() => { if (!visible) reset(); }, [visible]);
@@ -113,8 +112,7 @@ export function ResultWizard({ visible, onClose, students, session, user, classS
       if (direct && !s.cat1Total && s.score) s.cat1Total = Math.min(40, s.score);
       return isNur ? rescore(s, r.resultType, false, true) : s;
     }));
-    setChecklist(r.checklistDomains?.length ? r.checklistDomains : buildDefaultChecklist());
-    setRated(r.ratedDomains?.length ? r.ratedDomains : buildDefaultRatedDomains());
+    setChecklist(r.checklistDomains?.length ? normalizeChecklist(r.checklistDomains) : buildDefaultChecklist());
     setStep('student');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible, editing]);
@@ -128,7 +126,7 @@ export function ResultWizard({ visible, onClose, students, session, user, classS
   };
   const changeType = (t: ResultType) => { setF((x) => ({ ...x, resultType: t })); setSubs((p) => p.map((s) => rescore(s, t, caStyle, style === 'nursery' && t !== 'Midterm'))); };
 
-  const max: Record<NumField, number> = { notes: nur ? NURSERY_MAX.notes : 5, assignment: nur ? NURSERY_MAX.assignment : 5, test: nur ? NURSERY_MAX.test : 10, cat1Total: caStyle ? 40 : 20, cat2Total: 20, examScore: 60, midtermCA1: 10, midtermCA2: 10 };
+  const max: Record<NumField, number> = { notes: 5, assignment: 5, test: 10, cat1Total: caStyle || nur ? 40 : 20, cat2Total: 20, examScore: 60, midtermCA1: 10, midtermCA2: 10 };
   const setScore = (i: number, field: NumField, raw: string) => {
     const val = Math.min(max[field], Math.max(0, parseFloat(raw) || 0));
     setSubs((p) => p.map((s, j) => (j === i ? rescore({ ...s, [field]: val }, f.resultType, caStyle, nur) : s)));
@@ -148,7 +146,7 @@ export function ResultWizard({ visible, onClose, students, session, user, classS
 
   const fields: { key: NumField; label: string; max: number }[] = useMemo(() => {
     if (isMid) return [{ key: 'midtermCA1', label: '1st C.A.', max: 10 }, { key: 'midtermCA2', label: '2nd C.A.', max: 10 }];
-    if (nur) return [{ key: 'notes', label: 'Notes', max: NURSERY_MAX.notes }, { key: 'assignment', label: 'Assign.', max: NURSERY_MAX.assignment }, { key: 'test', label: 'CAT', max: NURSERY_MAX.test }, { key: 'examScore', label: 'Exam', max: NURSERY_MAX.examScore }];
+    if (nur) return [{ key: 'cat1Total', label: 'C.A.', max: NURSERY_MAX.ca }, { key: 'examScore', label: 'Exam', max: NURSERY_MAX.examScore }];
     if (f.resultType === 'Examination')
       return caStyle ? [{ key: 'cat1Total', label: 'C.A.', max: 40 }, { key: 'examScore', label: 'Exam', max: 60 }]
         : [{ key: 'cat1Total', label: 'CAT 1', max: 20 }, { key: 'cat2Total', label: 'CAT 2', max: 20 }, { key: 'examScore', label: 'Exam', max: 60 }];
@@ -157,8 +155,8 @@ export function ResultWizard({ visible, onClose, students, session, user, classS
   }, [isMid, f.resultType, caStyle, nur]);
 
   const hint = nur ? (f.resultType === 'Examination'
-      ? 'Nursery term result: Notes (10) + Assignment (10) + CAT (20) = C.A. (40), plus Exam (60). Total = 100.'
-      : 'Nursery: Notes (10) + Assignment (10) + CAT (20) = 40. Type the Exam score (max 60) once exams are written — the total then becomes out of 100.')
+      ? 'Nursery term result: C.A. (max 40) + Exam (max 60). Total = 100.'
+      : 'Nursery: C.A. out of 40. Type the Exam score (max 60) once exams are written — the total then becomes out of 100.')
     : isMid ? 'Enter 1st C.A. (max 10) + 2nd C.A. (max 10). Total = 20, graded as a percentage.'
     : f.resultType === 'Examination'
       ? caStyle ? 'C.A. (max 40) + Exam (max 60). Total = 100.' : 'CAT 1 (max 20) + CAT 2 (max 20) + Exam (max 60). Total = 100.'
@@ -179,7 +177,7 @@ export function ResultWizard({ visible, onClose, students, session, user, classS
     }
     if (editing) {
       try {
-        await resultsService.update(editing.$id, {
+        const updated = await resultsService.update(editing.$id, {
           studentName: hd.studentName.trim(), admissionNumber: hd.admissionNumber.trim(), class: hd.class.trim(),
           term: f.term, resultType: f.resultType, subjects: checklistOnly ? [] : subs,
           teacherComment: f.teacherComment, attendance: att,
@@ -189,9 +187,9 @@ export function ResultWizard({ visible, onClose, students, session, user, classS
           favColor: f.favColor, classSize: f.classSize,
           gradingScaleVariant: style === 'standard' ? f.gradingScaleVariant : undefined,
           checklistDomains: checklistOnly ? checklist : undefined,
-          ratedDomains: style === 'nursery' && !isMid ? rated : undefined,
         });
-        toast.success('Result updated');
+        if (updated.extrasDropped) toast.warning('Saved, but the server did not store the skills checklist — the backend needs to be updated. Update it, then save again.');
+        else toast.success('Result updated');
         onSaved(); onClose();
       } catch (e: any) { toast.error(e.message || 'Failed to update result'); }
       finally { setSaving(false); }
@@ -211,9 +209,9 @@ export function ResultWizard({ visible, onClose, students, session, user, classS
         favColor: f.favColor, classSize: f.classSize,
         gradingScaleVariant: style === 'standard' ? f.gradingScaleVariant : undefined,
         checklistDomains: checklistOnly ? checklist : undefined,
-        ratedDomains: style === 'nursery' && !isMid ? rated : undefined,
       });
-      if (saved.storageSource === 'sheets_fallback') toast.warning('Result saved to backup storage — the main database is full. It will still show up everywhere as normal.');
+      if (saved.extrasDropped) toast.warning('Saved, but the server did not store the skills checklist — the backend needs to be updated. Update it, then open this result and save again.');
+      else if (saved.storageSource === 'sheets_fallback') toast.warning('Result saved to backup storage — the main database is full. It will still show up everywhere as normal.');
       else toast.success('Result saved as draft');
       onSaved(); onClose();
     } catch (e: any) { toast.error(e.message || 'Failed to save result'); }
@@ -221,7 +219,7 @@ export function ResultWizard({ visible, onClose, students, session, user, classS
   };
 
   const nextBtn = (to: string, label: string) => <Button title={label} onPress={() => setStep(to)} full />;
-  const steps: Opt[] = [{ label: '1 Student', value: 'student' }, { label: '2 Scores', value: 'scores' }, { label: '3 Report', value: 'report' }, { label: '4 Notes', value: 'comments' }];
+  const steps: Opt[] = [{ label: '1 Student', value: 'student' }, { label: '2 Scores', value: 'scores' }, { label: style === 'nursery' || checklistOnly ? '3 Attendance' : '3 Report', value: 'report' }, { label: '4 Notes', value: 'comments' }];
 
   return (
     <Sheet visible={visible} onClose={onClose} full title={editing ? 'Edit Result' : 'Create New Result'} subtitle={`Session: ${editing?.session ?? session?.year ?? '—'}`}>
@@ -262,7 +260,7 @@ export function ResultWizard({ visible, onClose, students, session, user, classS
               <Input label="Height" placeholder="e.g. 76.0 cm" value={f.height} onChangeText={(v) => setF({ ...f, height: v })} />
               <Input label="Weight" placeholder="e.g. 25.0 kg" value={f.weight} onChangeText={(v) => setF({ ...f, weight: v })} />
             </>)}
-            {style === 'nursery' && !isMid && <Card style={{ backgroundColor: '#fff7ed', borderColor: '#fed7aa' }}><Muted style={{ fontSize: 12 }}>Nursery report: scores per subject (Notes, Assignment, CAT and Exam) plus 4-3-2-1 development ratings — no E / S / N checklist.</Muted></Card>}
+            {style === 'nursery' && !isMid && <Card style={{ backgroundColor: '#fff7ed', borderColor: '#fed7aa' }}><Muted style={{ fontSize: 12 }}>Nursery report: each subject is scored C.A. (40) + Exam (60). The report has attendance only — no rating sections.</Muted></Card>}
             {(style === 'primary' || style === 'standard') && <Input label="Favourite Colour" placeholder="e.g. Lilac" value={f.favColor} onChangeText={(v) => setF({ ...f, favColor: v })} />}
             {style === 'standard' && !isMid && (
               <Select label="Grading Scale" value={f.gradingScaleVariant} onChange={(v) => setF({ ...f, gradingScaleVariant: v as GradingScaleVariant })}
@@ -275,7 +273,7 @@ export function ResultWizard({ visible, onClose, students, session, user, classS
 
       {step === 'scores' && (checklistOnly ? (
         <View style={{ gap: 14 }}>
-          <Muted>Tap E (Excellent), S (Satisfactory) or N (Needs Improvement) for each skill.</Muted>
+          <Muted>Score each skill from 1 to 5 (5 = Excellent, 1 = Needs Improvement).</Muted>
           <ChecklistEditor domains={checklist} onChange={setChecklist} />
           {nextBtn('report', 'Next: Report Details →')}
         </View>
@@ -324,7 +322,7 @@ export function ResultWizard({ visible, onClose, students, session, user, classS
             ))}
           </View>
           {att.opened > 0 && <Muted style={{ fontSize: 12 }}>Attendance rate: {((att.present / att.opened) * 100).toFixed(1)}%</Muted>}
-          {style === 'nursery' && !isMid ? <RatedDomainEditor domains={rated} onChange={setRated} />
+          {style === 'nursery' && !isMid ? <Muted>Nursery reports show attendance only — no Affective / Psychomotor or subject rating sections.</Muted>
             : checklistOnly ? <Muted>Pre-school reports don't use Affective/Psychomotor ratings.</Muted>
             : (<>
               <RatingTable title="Affective Domain" labels={AFFECTIVE_TRAITS} values={aff} onChange={(l, v) => setAff((a) => ({ ...a, [l]: v }))} />

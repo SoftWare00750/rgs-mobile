@@ -109,8 +109,13 @@ export function ResultsScreen({ mode }: { mode: 'teacher' | 'admin' }) {
             <Badge text={r.published ? 'Published' : 'Draft'} tone={r.published ? 'green' : 'amber'} />
           </View>
           <View style={{ flexDirection: 'row', gap: 16, marginTop: 6 }}>
-            <Text>Avg <Text style={{ fontWeight: '800' }}>{r.averageScore != null ? Number(r.averageScore).toFixed(1) : '—'}</Text></Text>
-            <Text>Grade <Text style={{ fontWeight: '800', color: colors.green }}>{r.overallGrade || '—'}</Text></Text>
+            {r.averageScore == null && !r.subjects?.length ? (
+              // Skills-checklist reports (Pre-School / Kindergarten) are not scored: no average or grade.
+              <Muted>Skills checklist report</Muted>
+            ) : (<>
+              <Text>Avg <Text style={{ fontWeight: '800' }}>{r.averageScore != null ? Number(r.averageScore).toFixed(1) : '—'}</Text></Text>
+              <Text>Grade <Text style={{ fontWeight: '800', color: colors.green }}>{r.overallGrade || '—'}</Text></Text>
+            </>)}
           </View>
           <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 2, marginTop: 4 }}>
             {mode === 'teacher' && <IconButton icon="edit-2" onPress={() => setEditing(r)} />}

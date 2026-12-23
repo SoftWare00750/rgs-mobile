@@ -1,0 +1,723 @@
+diff --git a/app/parent/(tabs)/results.tsx b/app/parent/(tabs)/results.tsx
+index cb83747..66fdf6e 100644
+--- a/app/parent/(tabs)/results.tsx
++++ b/app/parent/(tabs)/results.tsx
+@@ -51,10 +51,12 @@ export default function ParentResults() {
+           <Card key={r.$id} onPress={() => setView(r)}>
+             <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+               <View style={{ flex: 1 }}><Text style={{ fontWeight: '700', fontSize: 16 }}>{r.term} Term · {r.resultType}</Text><Muted>{r.session} · {r.class}</Muted></View>
+-              <Badge text={`Grade ${r.overallGrade || '—'}`} tone="green" />
++              {r.averageScore == null && !r.subjects?.length ? <Badge text="Skills checklist" tone="green" /> : <Badge text={`Grade ${r.overallGrade || '—'}`} tone="green" />}
+             </View>
+-            <Text style={{ marginTop: 4 }}>Average <Text style={{ fontWeight: '800' }}>{r.averageScore != null ? Number(r.averageScore).toFixed(1) : '—'}</Text>
+-              {r.position ? <Text style={{ color: colors.muted }}>  ·  Position {r.position}</Text> : null}</Text>
++            {r.averageScore == null && !r.subjects?.length ? null : (
++              <Text style={{ marginTop: 4 }}>Average <Text style={{ fontWeight: '800' }}>{r.averageScore != null ? Number(r.averageScore).toFixed(1) : '—'}</Text>
++                {r.position ? <Text style={{ color: colors.muted }}>  ·  Position {r.position}</Text> : null}</Text>
++            )}
+           </Card>
+         ))}
+       </>)}
+diff --git a/src/features/RatingEditors.tsx b/src/features/RatingEditors.tsx
+index 6c4b6d2..e89326e 100644
+--- a/src/features/RatingEditors.tsx
++++ b/src/features/RatingEditors.tsx
+@@ -1,7 +1,7 @@
+ import { Pressable, Text, View } from 'react-native';
+ import { colors } from '../theme';
+ import { Muted } from '../ui';
+-import { ChecklistDomain, ChecklistMark, CHECKLIST_MARK_KEY, NURSERY_RATING_KEY, RatedDomain } from '../lib/types';
++import { ChecklistDomain, ChecklistMark, CHECKLIST_MARKS, CHECKLIST_MARK_KEY } from '../lib/types';
+ 
+ const Pill = ({ label, on, onPress, w = 34 }: { label: string; on: boolean; onPress: () => void; w?: number }) => (
+   <Pressable onPress={onPress} hitSlop={4}
+@@ -44,7 +44,7 @@ export function RatingTable({ title, labels, values, onChange }: {
+   );
+ }
+ 
+-/** Preschool E / S / N checklist, grouped by domain. */
++/** Pre-School / Kindergarten checklist: every skill is scored 1-5, grouped by domain. */
+ export function ChecklistEditor({ domains, onChange }: { domains: ChecklistDomain[]; onChange: (d: ChecklistDomain[]) => void }) {
+   const set = (di: number, ii: number, mark: ChecklistMark) =>
+     onChange(domains.map((d, i) => (i !== di ? d : { ...d, items: d.items.map((it, j) => (j === ii ? { ...it, mark } : it)) })));
+@@ -55,7 +55,7 @@ export function ChecklistEditor({ domains, onChange }: { domains: ChecklistDomai
+           <Head t={d.title} />
+           {d.items.map((it, ii) => (
+             <ItemRow key={it.label} label={it.label} last={ii === d.items.length - 1}>
+-              {(['E', 'S', 'N'] as ChecklistMark[]).map((m) => <Pill key={m} label={m} on={it.mark === m} onPress={() => set(di, ii, m)} />)}
++              {CHECKLIST_MARKS.map((m) => <Pill key={m} w={30} label={String(m)} on={it.mark === m} onPress={() => set(di, ii, m)} />)}
+             </ItemRow>
+           ))}
+         </Box>
+@@ -64,24 +64,3 @@ export function ChecklistEditor({ domains, onChange }: { domains: ChecklistDomai
+     </View>
+   );
+ }
+-
+-/** Nursery 4-3-2-1 rated domains. */
+-export function RatedDomainEditor({ domains, onChange }: { domains: RatedDomain[]; onChange: (d: RatedDomain[]) => void }) {
+-  const set = (di: number, ii: number, rating: number) =>
+-    onChange(domains.map((d, i) => (i !== di ? d : { ...d, items: d.items.map((it, j) => (j === ii ? { ...it, rating } : it)) })));
+-  return (
+-    <View style={{ gap: 12 }}>
+-      {domains.map((d, di) => (
+-        <Box key={d.title}>
+-          <Head t={d.title} />
+-          {d.items.map((it, ii) => (
+-            <ItemRow key={it.label} label={it.label} last={ii === d.items.length - 1}>
+-              {[4, 3, 2, 1].map((n) => <Pill key={n} label={String(n)} on={it.rating === n} onPress={() => set(di, ii, n)} />)}
+-            </ItemRow>
+-          ))}
+-        </Box>
+-      ))}
+-      <Muted style={{ fontSize: 12 }}>{NURSERY_RATING_KEY.join('   ·   ')}</Muted>
+-    </View>
+-  );
+-}
+diff --git a/src/features/ResultDetail.tsx b/src/features/ResultDetail.tsx
+index 80216ca..0f9f027 100644
+--- a/src/features/ResultDetail.tsx
++++ b/src/features/ResultDetail.tsx
+@@ -1,6 +1,6 @@
+ import { Text, View } from 'react-native';
+ import { Badge, Card, CardTitle, KV, Muted, Sheet, Button } from '../ui';
+-import { Result, getReportStyle } from '../lib/types';
++import { Result, getReportStyle, CHECKLIST_MARKS, CHECKLIST_MARK_KEY } from '../lib/types';
+ import { getOrdinalSuffix } from '../lib/utils';
+ import { colors } from '../theme';
+ 
+@@ -36,7 +36,23 @@ export function ResultDetail({ result, onClose, onPdf, pdfBusy }: { result: Resu
+               </View>
+             ))}
+           </Card>
+-        ) : style === 'preschool' ? <Card><Muted>Pre-school skills checklist (E / S / N) — download the PDF for the full report.</Muted></Card> : null}
++        ) : r.checklistDomains?.length ? (
++          // Pre-School / Kindergarten: the report is the 1-5 skills checklist, not scores.
++          <>
++            {r.checklistDomains.map((d) => (
++              <Card key={d.title}>
++                <CardTitle>{d.title}</CardTitle>
++                {d.items.map((it, i) => (
++                  <View key={it.label} style={{ flexDirection: 'row', paddingVertical: 6, borderBottomWidth: i === d.items.length - 1 ? 0 : 0.5, borderColor: colors.border }}>
++                    <Text style={{ flex: 1, fontSize: 13 }}>{it.label}</Text>
++                    <Text style={{ width: 28, textAlign: 'center', fontWeight: '800', color: colors.green }}>{it.mark}</Text>
++                  </View>
++                ))}
++              </Card>
++            ))}
++            <Muted style={{ fontSize: 12 }}>{[...CHECKLIST_MARKS].reverse().map((k) => `${k} = ${CHECKLIST_MARK_KEY[k]}`).join('  ·  ')}</Muted>
++          </>
++        ) : style === 'preschool' ? <Card><Muted>Pre-school skills checklist (scored 1–5) — download the PDF for the full report.</Muted></Card> : null}
+ 
+         {r.subjects?.length ? (
+           <Card>
+diff --git a/src/features/ResultWizard.tsx b/src/features/ResultWizard.tsx
+index 71beb66..dec39b9 100644
+--- a/src/features/ResultWizard.tsx
++++ b/src/features/ResultWizard.tsx
+@@ -8,12 +8,12 @@ import { useEffect, useMemo, useState } from 'react';
+ import { Text, View } from 'react-native';
+ import { Button, Card, CardTitle, Field, Input, KV, Muted, NumInput, Opt, Segmented, Select, Sheet, toast, Icon } from '../ui';
+ import { colors } from '../theme';
+-import { RatingTable, ChecklistEditor, RatedDomainEditor } from './RatingEditors';
++import { RatingTable, ChecklistEditor } from './RatingEditors';
+ import { resultsService } from '../services/results';
+ import {
+   Student, Result, Term, ResultType, Session, User, AFFECTIVE_TRAITS, PSYCHOMOTOR_SKILLS, HOUSE_OPTIONS, CLUB_OPTIONS,
+-  buildDefaultRatings, getSubjectsByCategory, getReportStyle, ReportStyle, ChecklistDomain, buildDefaultChecklist,
+-  RatedDomain, buildDefaultRatedDomains, GradingScaleVariant, scoreNurserySubject, NURSERY_MAX, MIDTERM_GRADING_SCALE, calculateGradeWithScale,
++  buildDefaultRatings, getSubjectsByCategory, getReportStyle, ReportStyle, ChecklistDomain, buildDefaultChecklist, normalizeChecklist,
++  GradingScaleVariant, scoreNurserySubject, NURSERY_MAX, MIDTERM_GRADING_SCALE, calculateGradeWithScale,
+ } from '../lib/types';
+ 
+ interface Sub {
+@@ -69,7 +69,6 @@ export function ResultWizard({ visible, onClose, students, session, user, classS
+   const [psy, setPsy] = useState<Record<string, number>>(buildDefaultRatings(PSYCHOMOTOR_SKILLS));
+   const [subs, setSubs] = useState<Sub[]>([]);
+   const [checklist, setChecklist] = useState<ChecklistDomain[]>(buildDefaultChecklist());
+-  const [rated, setRated] = useState<RatedDomain[]>(buildDefaultRatedDomains());
+   const [newSub, setNewSub] = useState('');
+   // Header fields that can be corrected when editing an existing result.
+   const [hd, setHd] = useState({ studentName: '', admissionNumber: '', class: '' });
+@@ -83,7 +82,7 @@ export function ResultWizard({ visible, onClose, students, session, user, classS
+   const reset = () => {
+     setStep('student'); setStudent(null); setF(initialForm); setAtt({ opened: 140, present: 0, absent: 0 });
+     setAff(buildDefaultRatings(AFFECTIVE_TRAITS)); setPsy(buildDefaultRatings(PSYCHOMOTOR_SKILLS));
+-    setSubs([]); setChecklist(buildDefaultChecklist()); setRated(buildDefaultRatedDomains()); setNewSub('');
++    setSubs([]); setChecklist(buildDefaultChecklist()); setNewSub('');
+     setHd({ studentName: '', admissionNumber: '', class: '' });
+   };
+   useEffect(() => { if (!visible) reset(); }, [visible]);
+@@ -113,8 +112,7 @@ export function ResultWizard({ visible, onClose, students, session, user, classS
+       if (direct && !s.cat1Total && s.score) s.cat1Total = Math.min(40, s.score);
+       return isNur ? rescore(s, r.resultType, false, true) : s;
+     }));
+-    setChecklist(r.checklistDomains?.length ? r.checklistDomains : buildDefaultChecklist());
+-    setRated(r.ratedDomains?.length ? r.ratedDomains : buildDefaultRatedDomains());
++    setChecklist(r.checklistDomains?.length ? normalizeChecklist(r.checklistDomains) : buildDefaultChecklist());
+     setStep('student');
+     // eslint-disable-next-line react-hooks/exhaustive-deps
+   }, [visible, editing]);
+@@ -128,7 +126,7 @@ export function ResultWizard({ visible, onClose, students, session, user, classS
+   };
+   const changeType = (t: ResultType) => { setF((x) => ({ ...x, resultType: t })); setSubs((p) => p.map((s) => rescore(s, t, caStyle, style === 'nursery' && t !== 'Midterm'))); };
+ 
+-  const max: Record<NumField, number> = { notes: nur ? NURSERY_MAX.notes : 5, assignment: nur ? NURSERY_MAX.assignment : 5, test: nur ? NURSERY_MAX.test : 10, cat1Total: caStyle ? 40 : 20, cat2Total: 20, examScore: 60, midtermCA1: 10, midtermCA2: 10 };
++  const max: Record<NumField, number> = { notes: 5, assignment: 5, test: 10, cat1Total: caStyle || nur ? 40 : 20, cat2Total: 20, examScore: 60, midtermCA1: 10, midtermCA2: 10 };
+   const setScore = (i: number, field: NumField, raw: string) => {
+     const val = Math.min(max[field], Math.max(0, parseFloat(raw) || 0));
+     setSubs((p) => p.map((s, j) => (j === i ? rescore({ ...s, [field]: val }, f.resultType, caStyle, nur) : s)));
+@@ -148,7 +146,7 @@ export function ResultWizard({ visible, onClose, students, session, user, classS
+ 
+   const fields: { key: NumField; label: string; max: number }[] = useMemo(() => {
+     if (isMid) return [{ key: 'midtermCA1', label: '1st C.A.', max: 10 }, { key: 'midtermCA2', label: '2nd C.A.', max: 10 }];
+-    if (nur) return [{ key: 'notes', label: 'Notes', max: NURSERY_MAX.notes }, { key: 'assignment', label: 'Assign.', max: NURSERY_MAX.assignment }, { key: 'test', label: 'CAT', max: NURSERY_MAX.test }, { key: 'examScore', label: 'Exam', max: NURSERY_MAX.examScore }];
++    if (nur) return [{ key: 'cat1Total', label: 'C.A.', max: NURSERY_MAX.ca }, { key: 'examScore', label: 'Exam', max: NURSERY_MAX.examScore }];
+     if (f.resultType === 'Examination')
+       return caStyle ? [{ key: 'cat1Total', label: 'C.A.', max: 40 }, { key: 'examScore', label: 'Exam', max: 60 }]
+         : [{ key: 'cat1Total', label: 'CAT 1', max: 20 }, { key: 'cat2Total', label: 'CAT 2', max: 20 }, { key: 'examScore', label: 'Exam', max: 60 }];
+@@ -157,8 +155,8 @@ export function ResultWizard({ visible, onClose, students, session, user, classS
+   }, [isMid, f.resultType, caStyle, nur]);
+ 
+   const hint = nur ? (f.resultType === 'Examination'
+-      ? 'Nursery term result: Notes (10) + Assignment (10) + CAT (20) = C.A. (40), plus Exam (60). Total = 100.'
+-      : 'Nursery: Notes (10) + Assignment (10) + CAT (20) = 40. Type the Exam score (max 60) once exams are written — the total then becomes out of 100.')
++      ? 'Nursery term result: C.A. (max 40) + Exam (max 60). Total = 100.'
++      : 'Nursery: C.A. out of 40. Type the Exam score (max 60) once exams are written — the total then becomes out of 100.')
+     : isMid ? 'Enter 1st C.A. (max 10) + 2nd C.A. (max 10). Total = 20, graded as a percentage.'
+     : f.resultType === 'Examination'
+       ? caStyle ? 'C.A. (max 40) + Exam (max 60). Total = 100.' : 'CAT 1 (max 20) + CAT 2 (max 20) + Exam (max 60). Total = 100.'
+@@ -179,7 +177,7 @@ export function ResultWizard({ visible, onClose, students, session, user, classS
+     }
+     if (editing) {
+       try {
+-        await resultsService.update(editing.$id, {
++        const updated = await resultsService.update(editing.$id, {
+           studentName: hd.studentName.trim(), admissionNumber: hd.admissionNumber.trim(), class: hd.class.trim(),
+           term: f.term, resultType: f.resultType, subjects: checklistOnly ? [] : subs,
+           teacherComment: f.teacherComment, attendance: att,
+@@ -189,9 +187,9 @@ export function ResultWizard({ visible, onClose, students, session, user, classS
+           favColor: f.favColor, classSize: f.classSize,
+           gradingScaleVariant: style === 'standard' ? f.gradingScaleVariant : undefined,
+           checklistDomains: checklistOnly ? checklist : undefined,
+-          ratedDomains: style === 'nursery' && !isMid ? rated : undefined,
+         });
+-        toast.success('Result updated');
++        if (updated.extrasDropped) toast.warning('Saved, but the server did not store the skills checklist — the backend needs to be updated. Update it, then save again.');
++        else toast.success('Result updated');
+         onSaved(); onClose();
+       } catch (e: any) { toast.error(e.message || 'Failed to update result'); }
+       finally { setSaving(false); }
+@@ -211,9 +209,9 @@ export function ResultWizard({ visible, onClose, students, session, user, classS
+         favColor: f.favColor, classSize: f.classSize,
+         gradingScaleVariant: style === 'standard' ? f.gradingScaleVariant : undefined,
+         checklistDomains: checklistOnly ? checklist : undefined,
+-        ratedDomains: style === 'nursery' && !isMid ? rated : undefined,
+       });
+-      if (saved.storageSource === 'sheets_fallback') toast.warning('Result saved to backup storage — the main database is full. It will still show up everywhere as normal.');
++      if (saved.extrasDropped) toast.warning('Saved, but the server did not store the skills checklist — the backend needs to be updated. Update it, then open this result and save again.');
++      else if (saved.storageSource === 'sheets_fallback') toast.warning('Result saved to backup storage — the main database is full. It will still show up everywhere as normal.');
+       else toast.success('Result saved as draft');
+       onSaved(); onClose();
+     } catch (e: any) { toast.error(e.message || 'Failed to save result'); }
+@@ -221,7 +219,7 @@ export function ResultWizard({ visible, onClose, students, session, user, classS
+   };
+ 
+   const nextBtn = (to: string, label: string) => <Button title={label} onPress={() => setStep(to)} full />;
+-  const steps: Opt[] = [{ label: '1 Student', value: 'student' }, { label: '2 Scores', value: 'scores' }, { label: '3 Report', value: 'report' }, { label: '4 Notes', value: 'comments' }];
++  const steps: Opt[] = [{ label: '1 Student', value: 'student' }, { label: '2 Scores', value: 'scores' }, { label: style === 'nursery' || checklistOnly ? '3 Attendance' : '3 Report', value: 'report' }, { label: '4 Notes', value: 'comments' }];
+ 
+   return (
+     <Sheet visible={visible} onClose={onClose} full title={editing ? 'Edit Result' : 'Create New Result'} subtitle={`Session: ${editing?.session ?? session?.year ?? '—'}`}>
+@@ -262,7 +260,7 @@ export function ResultWizard({ visible, onClose, students, session, user, classS
+               <Input label="Height" placeholder="e.g. 76.0 cm" value={f.height} onChangeText={(v) => setF({ ...f, height: v })} />
+               <Input label="Weight" placeholder="e.g. 25.0 kg" value={f.weight} onChangeText={(v) => setF({ ...f, weight: v })} />
+             </>)}
+-            {style === 'nursery' && !isMid && <Card style={{ backgroundColor: '#fff7ed', borderColor: '#fed7aa' }}><Muted style={{ fontSize: 12 }}>Nursery report: scores per subject (Notes, Assignment, CAT and Exam) plus 4-3-2-1 development ratings — no E / S / N checklist.</Muted></Card>}
++            {style === 'nursery' && !isMid && <Card style={{ backgroundColor: '#fff7ed', borderColor: '#fed7aa' }}><Muted style={{ fontSize: 12 }}>Nursery report: each subject is scored C.A. (40) + Exam (60). The report has attendance only — no rating sections.</Muted></Card>}
+             {(style === 'primary' || style === 'standard') && <Input label="Favourite Colour" placeholder="e.g. Lilac" value={f.favColor} onChangeText={(v) => setF({ ...f, favColor: v })} />}
+             {style === 'standard' && !isMid && (
+               <Select label="Grading Scale" value={f.gradingScaleVariant} onChange={(v) => setF({ ...f, gradingScaleVariant: v as GradingScaleVariant })}
+@@ -275,7 +273,7 @@ export function ResultWizard({ visible, onClose, students, session, user, classS
+ 
+       {step === 'scores' && (checklistOnly ? (
+         <View style={{ gap: 14 }}>
+-          <Muted>Tap E (Excellent), S (Satisfactory) or N (Needs Improvement) for each skill.</Muted>
++          <Muted>Score each skill from 1 to 5 (5 = Excellent, 1 = Needs Improvement).</Muted>
+           <ChecklistEditor domains={checklist} onChange={setChecklist} />
+           {nextBtn('report', 'Next: Report Details →')}
+         </View>
+@@ -324,7 +322,7 @@ export function ResultWizard({ visible, onClose, students, session, user, classS
+             ))}
+           </View>
+           {att.opened > 0 && <Muted style={{ fontSize: 12 }}>Attendance rate: {((att.present / att.opened) * 100).toFixed(1)}%</Muted>}
+-          {style === 'nursery' && !isMid ? <RatedDomainEditor domains={rated} onChange={setRated} />
++          {style === 'nursery' && !isMid ? <Muted>Nursery reports show attendance only — no Affective / Psychomotor or subject rating sections.</Muted>
+             : checklistOnly ? <Muted>Pre-school reports don't use Affective/Psychomotor ratings.</Muted>
+             : (<>
+               <RatingTable title="Affective Domain" labels={AFFECTIVE_TRAITS} values={aff} onChange={(l, v) => setAff((a) => ({ ...a, [l]: v }))} />
+diff --git a/src/features/ResultsScreen.tsx b/src/features/ResultsScreen.tsx
+index 7d5c11a..2d34c40 100644
+--- a/src/features/ResultsScreen.tsx
++++ b/src/features/ResultsScreen.tsx
+@@ -109,8 +109,13 @@ export function ResultsScreen({ mode }: { mode: 'teacher' | 'admin' }) {
+             <Badge text={r.published ? 'Published' : 'Draft'} tone={r.published ? 'green' : 'amber'} />
+           </View>
+           <View style={{ flexDirection: 'row', gap: 16, marginTop: 6 }}>
+-            <Text>Avg <Text style={{ fontWeight: '800' }}>{r.averageScore != null ? Number(r.averageScore).toFixed(1) : '—'}</Text></Text>
+-            <Text>Grade <Text style={{ fontWeight: '800', color: colors.green }}>{r.overallGrade || '—'}</Text></Text>
++            {r.averageScore == null && !r.subjects?.length ? (
++              // Skills-checklist reports (Pre-School / Kindergarten) are not scored: no average or grade.
++              <Muted>Skills checklist report</Muted>
++            ) : (<>
++              <Text>Avg <Text style={{ fontWeight: '800' }}>{r.averageScore != null ? Number(r.averageScore).toFixed(1) : '—'}</Text></Text>
++              <Text>Grade <Text style={{ fontWeight: '800', color: colors.green }}>{r.overallGrade || '—'}</Text></Text>
++            </>)}
+           </View>
+           <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 2, marginTop: 4 }}>
+             {mode === 'teacher' && <IconButton icon="edit-2" onPress={() => setEditing(r)} />}
+diff --git a/src/lib/statistics.ts b/src/lib/statistics.ts
+index 8df6a8c..2bae1ac 100644
+--- a/src/lib/statistics.ts
++++ b/src/lib/statistics.ts
+@@ -1,15 +1,21 @@
+ import { Result, Subject } from './types';
+ 
++// Pre-School / Kindergarten checklist reports carry no scores, so they have no average or grade
++// and must not be counted as a 0 / F in class statistics.
++const graded = (results: Result[]) => results.filter((r) => r.averageScore != null && !!r.overallGrade);
++
+ export const statisticsUtils = {
+   // Calculate class average
+-  calculateClassAverage: (results: Result[]): number => {
++  calculateClassAverage: (all: Result[]): number => {
++    const results = graded(all);
+     if (results.length === 0) return 0;
+     const total = results.reduce((sum, result) => sum + (result.averageScore || 0), 0);
+     return total / results.length;
+   },
+ 
+   // Get grade distribution
+-  getGradeDistribution: (results: Result[]): Record<string, number> => {
++  getGradeDistribution: (all: Result[]): Record<string, number> => {
++    const results = graded(all);
+     const distribution: Record<string, number> = {
+       A: 0, B: 0, C: 0, D: 0, E: 0, F: 0,
+     };
+@@ -25,7 +31,8 @@ export const statisticsUtils = {
+   },
+ 
+   // Calculate pass rate
+-  calculatePassRate: (results: Result[]): number => {
++  calculatePassRate: (all: Result[]): number => {
++    const results = graded(all);
+     if (results.length === 0) return 0;
+     const passed = results.filter(r => r.overallGrade !== 'F').length;
+     return (passed / results.length) * 100;
+@@ -33,7 +40,7 @@ export const statisticsUtils = {
+ 
+   // Get top performers
+   getTopPerformers: (results: Result[], count: number = 5): Result[] => {
+-    return [...results]
++    return [...graded(results)]
+       .sort((a, b) => (b.averageScore || 0) - (a.averageScore || 0))
+       .slice(0, count);
+   },
+diff --git a/src/lib/types.ts b/src/lib/types.ts
+index cfa8eb9..963b81a 100644
+--- a/src/lib/types.ts
++++ b/src/lib/types.ts
+@@ -106,13 +106,14 @@ export interface Result {
+   // overflow store (i.e. Postgres was out of storage at the time). Absent
+   // for normal, DB-backed records.
+   storageSource?: 'database' | 'sheets_fallback';
++  // Client-side flag, never sent to the server: the save went through but the checklist we sent
++  // was not returned (an out-of-date backend without `extra_data`).
++  extrasDropped?: boolean;
+   // ── Report-sheet extras, keyed by class category (see ReportStyle) ──────
+   favColor?: string;
+   gradingScaleVariant?: GradingScaleVariant;
+-  // Preschool: checklist domains, each item rated E / S / N
++  // Pre-School / Kindergarten: checklist domains, each item scored 1-5
+   checklistDomains?: ChecklistDomain[];
+-  // Nursery: domains rated 4-3-2-1, plus the freeform items checked off
+-  ratedDomains?: RatedDomain[];
+   // Preschool "Class Data" panel (Image 1)
+   classSize?: string;
+   // Session-cumulative average across all terms so far (Image 3)
+@@ -134,39 +135,35 @@ export function getReportStyle(className: string, resultType: ResultType): Repor
+   // Normalise "Pre-School", "PRE_SCHOOL", "Nursery  1" etc. so detection does not
+   // depend on exact punctuation, casing or spacing.
+   const c = (className || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+-  // Pre-School = the E / S / N skills-checklist sheet (no scores).
++  // Pre-School / Kindergarten = the 1-5 skills-checklist sheet (no scores).
+   if (/(^| )(pre|kg\d*|creche|play ?group)( |$)|preschool|kindergarten/.test(c)) return 'preschool';
+-  // Nursery = its own scored sheet (Notes + Assignment + CAT + Exam, plus 4-3-2-1 domains).
++  // Nursery = its own scored sheet: C.A. (40) + Exam (60) per subject, attendance only (no rating sections).
+   if (/nurs|reception/.test(c)) return 'nursery';
+   if (/primary|(^| )pri( |$)|basic [1-6]/.test(c)) return 'primary';
+   return 'standard'; // JSS / SS / College
+ }
+ 
+ // ── Nursery scoring ─────────────────────────────────────────────────────────
+-// Every Nursery subject is recorded on ONE row: Notes (10) + Assignment (10) +
+-// CAT (20) = C.A. (40), plus the Exam (60). A CAT 1 / CAT 2 entry is marked out of
+-// 40 until an exam score is typed in; an Examination (term result) is always out
+-// of 100.
+-export const NURSERY_MAX = { notes: 10, assignment: 10, test: 20, examScore: 60 } as const;
+-export const NURSERY_CA_MAX = 40;
++// Nursery is scored straight: C.A. (40) + Exam (60) = 100. A CAT 1 / CAT 2 entry is
++// marked out of 40 (C.A. only) until an exam score is typed in; an Examination
++// (term result) is always out of 100.
++export const NURSERY_MAX = { ca: 40, examScore: 60 } as const;
++export const NURSERY_CA_MAX = NURSERY_MAX.ca;
+ 
+ export interface NurseryScoreInput {
+-  notes?: number; assignment?: number; test?: number; examScore?: number;
+-  /** Older nursery results saved only a single C.A. total — kept if no breakdown is entered. */
+-  cat1Total?: number;
++  cat1Total?: number; examScore?: number;
++  /** Older nursery results broke C.A. into Notes + Assignment + CAT — summed if no single C.A. is entered. */
++  notes?: number; assignment?: number; test?: number;
+ }
+ export function scoreNurserySubject(s: NurseryScoreInput, resultType: ResultType) {
+-  const notes = Math.min(NURSERY_MAX.notes, Math.max(0, Number(s.notes) || 0));
+-  const assignment = Math.min(NURSERY_MAX.assignment, Math.max(0, Number(s.assignment) || 0));
+-  const test = Math.min(NURSERY_MAX.test, Math.max(0, Number(s.test) || 0));
++  const legacy = (Number(s.notes) || 0) + (Number(s.assignment) || 0) + (Number(s.test) || 0);
++  const cat1Total = Math.min(NURSERY_MAX.ca, Math.max(0, Number(s.cat1Total) || legacy)); // the C.A. column on the sheet
+   const exam = Math.min(NURSERY_MAX.examScore, Math.max(0, Number(s.examScore) || 0));
+-  const hasBreakdown = notes + assignment + test > 0;
+-  const cat1Total = hasBreakdown ? notes + assignment + test : Math.min(NURSERY_CA_MAX, Math.max(0, Number(s.cat1Total) || 0)); // the C.A. column on the sheet
+-  const obtainable = resultType === 'Examination' || exam > 0 ? 100 : NURSERY_CA_MAX;
++  const obtainable = resultType === 'Examination' || exam > 0 ? 100 : NURSERY_MAX.ca;
+   const score = Math.min(obtainable, cat1Total + exam);
+   const pct = obtainable ? (score / obtainable) * 100 : 0;
+-  const g = GRADING_SCALE.find((x) => pct >= x.min && pct <= x.max);
+-  return { cat1Total, score, obtainable, pct, grade: g ? g.grade : 'F', remark: g ? g.remark : 'Fail' };
++  const g = GRADING_SCALE.find((x) => pct >= x.min) ?? GRADING_SCALE[GRADING_SCALE.length - 1];
++  return { cat1Total, score, obtainable, pct, grade: g.grade, remark: g.remark };
+ }
+ 
+ export type GradingScaleVariant = 'waec' | 'genius' | 'midterm';
+@@ -429,15 +426,33 @@ export function calculateGradeWithScale(
+   score: number,
+   scale: readonly { min: number; max: number; grade: string; remark: string }[]
+ ): { grade: string; remark: string } {
+-  const g = scale.find((row) => score >= row.min && score <= row.max);
+-  return g ? { grade: g.grade, remark: g.remark } : { grade: scale[scale.length - 1].grade, remark: scale[scale.length - 1].remark };
++  // Match on `min` only (scales run high -> low). Matching min AND max left gaps for
++  // fractional scores (e.g. 69.95 between 60-69.9 and 70-100) that fell through to the worst grade.
++  const g = scale.find((row) => score >= row.min) ?? scale[scale.length - 1];
++  return { grade: g.grade, remark: g.remark };
+ }
+ 
+ // ---------------------------------------------------------------------------
+-// Preschool checklist (Image 1) — 7 domains, each item rated E / S / N
++// Pre-School / Kindergarten checklist — domains of skills, each scored 1-5
+ // ---------------------------------------------------------------------------
+ 
+-export type ChecklistMark = 'E' | 'S' | 'N';
++export type ChecklistMark = 1 | 2 | 3 | 4 | 5;
++export const CHECKLIST_MARKS: ChecklistMark[] = [1, 2, 3, 4, 5];
++
++/** Older checklists were saved as E / S / N letters; map them onto the 1-5 scale. */
++export function normalizeChecklistMark(m: unknown): ChecklistMark {
++  const n = Number(m);
++  if (n >= 1 && n <= 5) return Math.round(n) as ChecklistMark;
++  const letter = String(m ?? '').trim().toUpperCase();
++  if (letter === 'E') return 5;
++  if (letter === 'S') return 3;
++  if (letter === 'N') return 1;
++  return 3;
++}
++
++/** Re-types every item's mark so legacy E/S/N and string values always come back as 1-5. */
++export const normalizeChecklist = (domains: ChecklistDomain[] | undefined | null): ChecklistDomain[] =>
++  (domains ?? []).map((d) => ({ ...d, items: (d.items ?? []).map((it) => ({ ...it, mark: normalizeChecklistMark(it.mark) })) }));
+ 
+ export interface ChecklistItem {
+   label: string;
+@@ -450,12 +465,14 @@ export interface ChecklistDomain {
+ }
+ 
+ export const CHECKLIST_MARK_KEY: Record<ChecklistMark, string> = {
+-  E: 'Excellent',
+-  S: 'Satisfactory',
+-  N: 'Needs Improvement',
++  5: 'Excellent',
++  4: 'Very Good',
++  3: 'Good',
++  2: 'Fair',
++  1: 'Needs Improvement',
+ };
+ 
+-/** Default preschool checklist template — teachers tick E/S/N per item */
++/** Default preschool checklist template — teachers score each item 1-5 */
+ export const PRESCHOOL_DOMAIN_TEMPLATE: { title: string; items: string[] }[] = [
+   {
+     title: 'Sensorial Education',
+@@ -535,102 +552,17 @@ export const PRESCHOOL_DOMAIN_TEMPLATE: { title: string; items: string[] }[] = [
+   },
+ ];
+ 
+-/** Build a fresh checklist (default mark 'S') from the template above */
++/** Build a fresh checklist (default mark 3) from the template above */
+ export const buildDefaultChecklist = (): ChecklistDomain[] =>
+   PRESCHOOL_DOMAIN_TEMPLATE.map((d) => ({
+     title: d.title,
+-    items: d.items.map((label) => ({ label, mark: 'S' as ChecklistMark })),
++    items: d.items.map((label) => ({ label, mark: 3 as ChecklistMark })),
+   }));
+ 
+ // ---------------------------------------------------------------------------
+ // Nursery rated domains (Image 2) — 5 domains, each item rated 4-3-2-1
+ // ---------------------------------------------------------------------------
+ 
+-export interface RatedItem {
+-  label: string;
+-  rating: number; // 1-4
+-}
+-
+-export interface RatedDomain {
+-  title: string;
+-  items: RatedItem[];
+-}
+-
+-export const NURSERY_DOMAIN_TEMPLATE: { title: string; items: string[] }[] = [
+-  {
+-    title: 'Numeracy',
+-    items: [
+-      'Can count 1-10',
+-      'Can Identify Numbers 1-10',
+-      'Can trace Numbers 1-10',
+-      'Can count Objects 1-10',
+-      'Can Identify Numbers 1-20',
+-      'Can trace Numbers 1-20',
+-      'Can count Objects with 1-20',
+-    ],
+-  },
+-  {
+-    title: 'Literacy/Language Development',
+-    items: [
+-      'Can Sound A-G',
+-      'Can identify sounds A and B',
+-      'Can read pictures of single objects and letters',
+-      'Can identify, sound and match objects with letters',
+-      'Can sing Rhymes of the sounds A-G',
+-      'Can identify, sound and match with objects A-G',
+-      'Can colour Letters A-G',
+-    ],
+-  },
+-  {
+-    title: 'Knowledge and Grasp of the World',
+-    items: [
+-      'Can identify means of transport eg car, bus, boat',
+-      'Can identify water',
+-      'Can identify parts of their body eg head, eye, ear',
+-      'Can identify classroom objects eg table, chair, fan',
+-      'Can identify some animals and their young ones',
+-      'Can identify a house',
+-    ],
+-  },
+-  {
+-    title: 'Sensorial Education/Practical Life',
+-    items: [
+-      'Can identify colours eg Red, Yellow, Blue',
+-      'Can identify Shapes eg Circle, Triangle, Square',
+-      'Can open and close doors',
+-      'Can open and close books',
+-      'Can carry and pour water from jug to cup',
+-      'Can Pick Flowers',
+-    ],
+-  },
+-  {
+-    title: 'Physical and Health',
+-    items: [
+-      'Can Run',
+-      'Can Jump',
+-      'Can Stamp feet',
+-      'Can Dance',
+-      'Can Kick a Ball',
+-      'Can Clap their Hands',
+-    ],
+-  },
+-];
+-
+-/** Build a fresh nursery rated-domain checklist (default rating 3) */
+-export const buildDefaultRatedDomains = (): RatedDomain[] =>
+-  NURSERY_DOMAIN_TEMPLATE.map((d) => ({
+-    title: d.title,
+-    items: d.items.map((label) => ({ label, rating: 3 })),
+-  }));
+-
+-/** 4-3-2-1 legend for the Nursery rated domains (Image 2) */
+-export const NURSERY_RATING_KEY = [
+-  '4 - Excellent',
+-  '3 - Very Good',
+-  '2 - Good',
+-  '1 - Needs Improvement',
+-];
+-
+ /** Build a default 1-5 rating map (defaults to 3) for a list of labels */
+ export const buildDefaultRatings = (
+   labels: readonly string[],
+diff --git a/src/pdf/buildHtml.ts b/src/pdf/buildHtml.ts
+index 69a2599..e7a20d3 100644
+--- a/src/pdf/buildHtml.ts
++++ b/src/pdf/buildHtml.ts
+@@ -5,7 +5,7 @@
+  */
+ import {
+   Result, Subject, GRADING_SCALE, AFFECTIVE_TRAITS, PSYCHOMOTOR_SKILLS, RATING_SCALE_NOTES, getReportStyle,
+-  ChecklistDomain, CHECKLIST_MARK_KEY, buildDefaultChecklist, RatedDomain, NURSERY_RATING_KEY, buildDefaultRatedDomains,
++  ChecklistDomain, CHECKLIST_MARK_KEY, CHECKLIST_MARKS, buildDefaultChecklist, normalizeChecklist,
+   GRADING_SCALE_VARIANTS, WAEC_GRADING_SCALE, MIDTERM_GRADING_SCALE,
+ } from '../lib/types';
+ import { SchoolInfo } from '../services/school';
+@@ -165,11 +165,11 @@ const sessionAvg = (r: Result) =>
+ 
+ // ── Preschool ───────────────────────────────────────────────────────────────
+ function preschool(r: Result, ctx: PdfContext): string {
+-  const domains: ChecklistDomain[] = r.checklistDomains?.length ? r.checklistDomains : buildDefaultChecklist();
++  const domains: ChecklistDomain[] = r.checklistDomains?.length ? normalizeChecklist(r.checklistDomains) : buildDefaultChecklist();
+   const personal: [string, string][] = [['Name:', s(r.studentName)], ['Gender:', s(r.gender)], ['Admsn No:', s(r.admissionNumber)], ['D.O.B:', s(r.dob)], ['Age:', s(r.age)], ['Weight:', s(r.weight)], ['Height:', s(r.height)]];
+   const cls: [string, string][] = [['Class:', s(r.class)], ['Session:', s(r.session)], ['Class Size:', s(r.classSize)]];
+-  const dom = (d: ChecklistDomain) => `<table class="avoid" style="margin-bottom:6px"><tr><th class="l pink">${esc(d.title.toUpperCase())}</th>${['E', 'S', 'N'].map((m) => `<th class="pink" style="width:18px">${m}</th>`).join('')}</tr>${d.items.map((it, i) =>
+-    `<tr class="${i % 2 ? 'b' : 'a'}"><td style="font-size:7px">${esc(it.label)}</td>${['E', 'S', 'N'].map((m) => `<td class="tick">${it.mark === m ? '✓' : ''}</td>`).join('')}</tr>`).join('')}</table>`;
++  const dom = (d: ChecklistDomain) => `<table class="avoid" style="margin-bottom:6px"><tr><th class="l pink">${esc(d.title.toUpperCase())}</th>${CHECKLIST_MARKS.map((m) => `<th class="pink" style="width:14px">${m}</th>`).join('')}</tr>${d.items.map((it, i) =>
++    `<tr class="${i % 2 ? 'b' : 'a'}"><td style="font-size:7px">${esc(it.label)}</td>${CHECKLIST_MARKS.map((m) => `<td class="tick">${it.mark === m ? '✓' : ''}</td>`).join('')}</tr>`).join('')}</table>`;
+   const left = domains.filter((_, i) => i % 2 === 0).map(dom).join('');
+   const right = domains.filter((_, i) => i % 2 === 1).map(dom).join('');
+   return `${header(r, ctx, `${s(r.term).toUpperCase()} TERM PUPIL'S PERFORMANCE REPORT`)}
+@@ -178,36 +178,28 @@ function preschool(r: Result, ctx: PdfContext): string {
+     <div class="col"><table><tr><th class="pink" colspan="2" style="background:#dce7f5">CLASS DATA</th></tr>${cls.map(([k, v], i) => `<tr class="${i % 2 ? 'b' : 'a'}"><td><b>${k}</b></td><td>${esc(v)}</td></tr>`).join('')}</table><div style="height:4px"></div>${attendanceBox(r)}</div>
+   </div>
+   <div class="row" style="margin-top:6px"><div class="col">${left}</div><div class="col">${right}</div></div>
+-  <div class="bar">Grading Key</div><div class="a" style="border:1px solid #e3c2c7;padding:3px;font-size:8px">${Object.entries(CHECKLIST_MARK_KEY).map(([k, v]) => `${k} = ${v}`).join('&nbsp;&nbsp;&nbsp;&nbsp;')}</div>
++  <div class="bar">Grading Key</div><div class="a" style="border:1px solid #e3c2c7;padding:3px;font-size:8px">${[...CHECKLIST_MARKS].reverse().map((k) => `${k} = ${CHECKLIST_MARK_KEY[k]}`).join('&nbsp;&nbsp;&nbsp;&nbsp;')}</div>
+   ${comment("Class Teacher's Remark", s(r.teacherComment, ''))}${comment("Head Teacher's Remark", s(r.principalComment, ''))}
+   ${sigRow("Class Teacher's Signature", ctx.teacher, "Head Teacher's Signature", ctx.principal, ctx.school?.name)}${footer(r, ctx)}`;
+ }
+ 
+ // ── Nursery ─────────────────────────────────────────────────────────────────
+-// A SCORED sheet (Notes + Assignment + CAT + Exam per subject) with 4-3-2-1
+-// development ratings underneath. Deliberately not the Pre-School layout, which
+-// has no scores and is built around the E / S / N checklist.
++// A SCORED sheet: C.A. (40) + Exam (60) per subject, attendance only — there are no
++// rating / development sections. Deliberately not the Pre-School layout (no scores).
+ function nursery(r: Result, ctx: PdfContext): string {
+-  const domains: RatedDomain[] = r.ratedDomains?.length ? r.ratedDomains : buildDefaultRatedDomains();
+   const sub = r.subjects ?? [];
+   const showPrev = r.term !== 'First';
+   const caOf = (x: any) => (x.cat1Total != null ? x.cat1Total : (Number(x.notes) || 0) + (Number(x.assignment) || 0) + (Number(x.test) || 0));
+   const cols: Col[] = [
+-    { h: 'Subject', w: 22, get: (x) => s(x.name, 'Subject') },
+-    { h: 'Notes', w: 7, ob: '10', get: (x) => s(x.notes) },
+-    { h: 'Assign.', w: 7, ob: '10', get: (x) => s(x.assignment) },
+-    { h: 'CAT', w: 7, ob: '20', get: (x) => s(x.test) },
+-    { h: 'C.A.', w: 7, ob: '40', get: (x) => s(caOf(x)) },
+-    { h: 'Exam', w: 7, ob: '60', get: (x) => s(x.examScore) },
+-    { h: 'Total', w: 9, ob: '100', get: (x) => (x.obtainable && x.obtainable !== 100 ? `${s(x.score)}/${x.obtainable}` : s(x.score)) },
+-    { h: 'Grade', w: 7, get: (x) => s(x.grade) },
+-    { h: 'Remark', w: 13, left: true, get: (x) => s(x.remark) },
++    { h: 'Subject', w: 26, get: (x) => s(x.name, 'Subject') },
++    { h: 'C.A.', w: 9, ob: '40', get: (x) => s(caOf(x)) },
++    { h: 'Exam', w: 9, ob: '60', get: (x) => s(x.examScore) },
++    { h: 'Total', w: 10, ob: '100', get: (x) => (x.obtainable && x.obtainable !== 100 ? `${s(x.score)}/${x.obtainable}` : s(x.score)) },
++    { h: 'Grade', w: 8, get: (x) => s(x.grade) },
++    { h: 'Remark', w: 14, left: true, get: (x) => s(x.remark) },
+   ];
+-  if (showPrev) cols.splice(7, 0, { h: '1st Term', w: 8, get: (x) => s(x.prevTerm1Total) });
++  if (showPrev) cols.splice(4, 0, { h: '1st Term', w: 9, get: (x) => s(x.prevTerm1Total) });
+   const obtainable = sub.reduce((a, x: any) => a + (x.obtainable || 100), 0);
+-  const dom = (d: RatedDomain) => `<table class="avoid" style="margin-bottom:6px"><tr><th class="l" style="background:#1f2a7a;color:#fff;font-size:8px">${esc(d.title.toUpperCase())}</th>${[4, 3, 2, 1].map((n) => `<th style="background:#1f2a7a;color:#fff;width:16px">${n}</th>`).join('')}</tr>${d.items.map((it, i) =>
+-    `<tr class="${i % 2 ? 'b' : 'a'}"><td style="font-size:7px">${esc(it.label)}</td>${[4, 3, 2, 1].map((n) => `<td class="tick">${it.rating === n ? '✓' : ''}</td>`).join('')}</tr>`).join('')}</table>`;
+-  const half = Math.ceil(domains.length / 2);
+   const posText = r.position ? `${ord(r.position)}${r.classSize ? ` of ${esc(r.classSize)}` : ''}` : 'N/A';
+   return `${header(r, ctx, `${s(r.term).toUpperCase()} TERM NURSERY PROGRESS REPORT`)}
+   <div class="row"><div class="col" style="flex:2.6">${infoBar([
+@@ -215,14 +207,11 @@ function nursery(r: Result, ctx: PdfContext): string {
+     [['D.O.B:', s(r.dob)], ['Height:', s(r.height)], ['Weight:', s(r.weight)]],
+   ])}</div><div class="col">${attendanceBox(r)}</div></div>
+   <div class="sec">ACADEMIC PERFORMANCE</div>${subjectTable(cols, sub)}${gradeAnalysis(sub, GRADING_SCALE)}
+-  <div class="sec">DEVELOPMENT &amp; SOCIAL SKILLS</div>
+-  <div class="row" style="margin-top:4px"><div class="col">${domains.slice(0, half).map(dom).join('')}</div><div class="col">${domains.slice(half).map(dom).join('')}</div></div>
+   <div class="row" style="margin-top:6px"><div class="col">${summaryBox('Performance Summary', [
+     ['Total Obtained', s(r.totalScore, '0')], ['Total Obtainable', String(obtainable)],
+     ['% Average', r.averageScore != null ? r.averageScore.toFixed(1) + '%' : '—'], ['Grade', s(r.overallGrade)],
+     ['Remark', s(GRADING_SCALE.find((g) => g.grade === r.overallGrade)?.remark)], ['Position in Class', posText]])}</div>
+   <div class="col">${scaleBox(GRADING_SCALE, 'Grade Scale')}</div></div>
+-  <div class="bar">Development Rating Key</div><div class="a" style="border:1px solid #e3c2c7;padding:3px;font-size:8px">${NURSERY_RATING_KEY.map(esc).join('&nbsp;&nbsp;&nbsp;&nbsp;')}</div>
+   ${comment("Class Teacher's Remark", s(r.teacherComment, ''), ctx.teacher.name)}${comment("Head Teacher's Remark", s(r.principalComment, ''), ctx.principal.name)}
+   ${sigRow("Class Teacher's Signature", ctx.teacher, "Head Teacher's Signature", ctx.principal, ctx.school?.name)}${footer(r, ctx)}`;
+ }
+diff --git a/src/services/results.ts b/src/services/results.ts
+index fb8b57f..455d675 100644
+--- a/src/services/results.ts
++++ b/src/services/results.ts
+@@ -1,5 +1,5 @@
+ import { api } from '../lib/api';
+-import { Result, Subject, GRADING_SCALE, CAT_GRADING_SCALE } from '../lib/types';
++import { Result, Subject, GRADING_SCALE, CAT_GRADING_SCALE, normalizeChecklist } from '../lib/types';
+ import { networkFirst, clearByPrefix } from '../lib/cache';
+ 
+ interface B {
+@@ -16,7 +16,7 @@ interface B {
+ 
+ // Report-sheet extras ride on the backend's `extra_data` JSON blob (see project README).
+ const EXTRA_KEYS = ['gender', 'dob', 'height', 'weight', 'favColor', 'classSize', 'sessionAverage',
+-  'gradingScaleVariant', 'checklistDomains', 'ratedDomains'] as const;
++  'gradingScaleVariant', 'checklistDomains'] as const;
+ 
+ function map(r: B): Result {
+   const x: any = r.extra_data || {};
+@@ -35,17 +35,28 @@ function map(r: B): Result {
+   };
+   const anyR = r as any;
+   EXTRA_KEYS.forEach((k) => { const v = x[k] ?? anyR[k]; if (v !== undefined && v !== null) (out as any)[k] = v; });
++  // Checklist marks are 1-5; older results were saved as E / S / N letters.
++  if (out.checklistDomains) out.checklistDomains = normalizeChecklist(out.checklistDomains);
++  return out;
++}
++
++/** A backend without `extra_data` silently drops the checklist; flag that so the app can say so. */
++function flagDropped(out: Result, r: B, sent: Partial<Result>): Result {
++  const sentChecklist = !!(sent as any).checklistDomains?.length;
++  const x: any = r.extra_data || {}; const anyR = r as any;
++  if (sentChecklist && !(x.checklistDomains ?? anyR.checklistDomains)) out.extrasDropped = true;
+   return out;
+ }
+ 
+ export const resultsService = {
+   calculateGrade(score: number) {
+-    const g = GRADING_SCALE.find((g) => score >= g.min && score <= g.max);
++    // `min`-only match: fractional scores (e.g. 54.5) used to fall between bands and come out as F.
++    const g = GRADING_SCALE.find((g) => score >= g.min);
+     return g ? { grade: g.grade, remark: g.remark } : { grade: 'F', remark: 'Fail' };
+   },
+   /** Single CAT (Notes 5 + Assignment 5 + Test 10 = 20) graded on the 0-20 band scale. */
+   calculateCATGrade(score: number) {
+-    const g = CAT_GRADING_SCALE.find((g) => score >= g.min && score <= g.max);
++    const g = CAT_GRADING_SCALE.find((g) => score >= g.min);
+     return g ? { grade: g.grade, remark: g.remark } : { grade: 'F', remark: 'Fail' };
+   },
+ 
+@@ -61,7 +72,7 @@ export const resultsService = {
+       extraData: extra, ...extra,
+     });
+     await clearByPrefix('results:');
+-    return map(r);
++    return flagDropped(map(r), r, d);
+   },
+   async update(id: string, d: Partial<Result>): Promise<Result> {
+     const body: Record<string, unknown> = {};
+@@ -73,7 +84,7 @@ export const resultsService = {
+     EXTRA_KEYS.forEach((k) => { if ((d as any)[k] !== undefined) body[k] = (d as any)[k]; });
+     const r = await api.patch<B>(`/results/${id}`, body);
+     await clearByPrefix('results:');
+-    return map(r);
++    return flagDropped(map(r), r, d);
+   },
+   publish: (id: string) => resultsService.update(id, { published: true }),
+   unpublish: (id: string) => resultsService.update(id, { published: false }),
